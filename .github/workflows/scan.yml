@@ -10,7 +10,7 @@ on:
         required: false
         default: '10'
       only_version:
-        description: 'Scan only this version, e.g. 1.7.0 (testing on a branch)'
+        description: 'Scan only this version, e.g. 1.7.0 or main-vllm-nightly (testing on a branch)'
         required: false
         default: ''
 
@@ -27,12 +27,14 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       matrix: ${{ steps.discover.outputs.matrix }}
+      builds: ${{ steps.discover.outputs.builds }}
       scan_date: ${{ steps.scan_date.outputs.value }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
+      - run: pip install --quiet pyyaml==6.0.3
       - id: discover
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -127,14 +129,102 @@ jobs:
           name: scan-${{ matrix.version }}-${{ matrix.variant }}
           path: scan-out/
 
+  build:
+    # Dynamo main built from source against each vLLM the newest Dynamo release
+    # does not support yet (see discover.py). Best effort: a failed build only
+    # turns into a job_failed row, the official scan cells are unaffected.
+    needs: [discover, trivy-db]
+    if: fromJson(needs.discover.outputs.builds).include[0] != null
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.discover.outputs.builds) }}
+    steps:
+      - name: Free Disk Space (Ubuntu)
+        uses: jlumbroso/free-disk-space@54081f138730dfa15788a46383842cd2f914a1be  # v1.3.1
+        with:
+          docker-images: false
+      - uses: actions/checkout@v7
+      - name: Check out Dynamo at the discovered main commit
+        uses: actions/checkout@v7
+        with:
+          repository: ai-dynamo/dynamo
+          ref: ${{ matrix.dynamo_commit }}
+          path: dynamo
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - name: Render the vLLM runtime Dockerfile
+        working-directory: dynamo
+        run: |
+          pip install --quiet jinja2 pyyaml==6.0.3
+          python3 container/render.py --framework vllm --target runtime --output-short-filename
+      - name: Build Dynamo main on vLLM ${{ matrix.vllm_tag }}
+        working-directory: dynamo
+        env:
+          VLLM_TAG: ${{ matrix.vllm_tag }}
+          DYNAMO_COMMIT: ${{ matrix.dynamo_commit }}
+          IMAGE: ${{ matrix.image }}
+        run: |
+          set -o pipefail
+          DOCKER_BUILDKIT=1 docker build --target runtime \
+            --build-arg RUNTIME_IMAGE_TAG="${VLLM_TAG}" \
+            --build-arg DYNAMO_COMMIT_SHA="${DYNAMO_COMMIT}" \
+            -t "${IMAGE}" -f container/rendered.Dockerfile . 2>&1 | tail -n 300
+          # The build cache holds tens of GB the scan and patch steps need.
+          docker builder prune -af
+          df -h /
+      - name: Install Trivy
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567  # v0.3.1
+        with:
+          version: v0.74.0
+      - uses: actions/download-artifact@v8
+        with:
+          name: trivy-db
+          path: ${{ runner.temp }}/trivy-cache/db
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f  # v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Scan and patch the built image
+        env:
+          IMAGE_REPO: ${{ matrix.image_repo }}
+          VERSION: ${{ matrix.version }}
+          VARIANT: ${{ matrix.variant }}
+          KIND: ${{ matrix.kind }}
+          DYNAMO_COMMIT: ${{ matrix.dynamo_commit }}
+          VLLM_TAG: ${{ matrix.vllm_tag }}
+          PATCHED_IMAGE_NAME: ${{ matrix.patched_image_name }}
+          PATCHED_TAG_VERSION: ${{ matrix.tag_version }}
+          SKIP_PULL: '1'
+          GHCR_OWNER: ${{ github.repository_owner }}
+          OUT_DIR: scan-out
+          SCAN_DATE: ${{ needs.discover.outputs.scan_date }}
+          TAG_SUFFIX: ${{ github.ref_name != github.event.repository.default_branch && '-test' || '' }}
+          TRIVY_CACHE_DIR: ${{ runner.temp }}/trivy-cache
+          TRIVY_SKIP_DB_UPDATE: 'true'
+        run: |
+          chmod +x scripts/scan.sh
+          ./scripts/scan.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: scan-${{ matrix.version }}-${{ matrix.variant }}
+          path: scan-out/
+
   aggregate:
-    needs: [discover, scan]
+    needs: [discover, scan, build]
     # Run even when some scan matrix cells hard-failed (timeout/OOM/disk). With
     # fail-fast: false a single failed cell makes the whole `scan` job's
     # conclusion `failure`, which would otherwise skip this job and discard the
     # entire day's output. Missing cells are synthesized as `job_failed` by
     # aggregate.py's merge_with_expected, which is the whole point of that code.
-    if: ${{ !cancelled() && needs.discover.result == 'success' && fromJson(needs.discover.outputs.matrix).include[0] != null }}
+    # Same for the source-build cells, which are synthesized from expected.json too.
+    if: >-
+      ${{ !cancelled() && needs.discover.result == 'success'
+      && (fromJson(needs.discover.outputs.matrix).include[0] != null
+      || fromJson(needs.discover.outputs.builds).include[0] != null) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
