@@ -48,6 +48,7 @@
             The official <code>nvcr.io/nvidia/ai-dynamo/vllm-runtime</code> images for the last ten Dynamo
             releases, rescanned every day with Trivy. Fixable OS and Python vulnerabilities are patched without
             moving Dynamo, vLLM or torch, and the result is published to <code id="registry-prefix">ghcr.io</code>.
+            Dynamo main is also built from source for each newer vLLM no release ships yet, including nightly.
           </p>
         </div>
         <button type="button" class="btn btn-outline" id="hero-copy" disabled>Copy pull command</button>
@@ -76,6 +77,14 @@
       <p class="section-lead">Counts read original image, then patched image. Select a row to open it in Overview.</p>
       <div class="table-scroll">
         <table class="tags-table" id="tags-table"></table>
+      </div>
+      <div id="source-tags" hidden>
+        <h3>Source builds (Dynamo main)</h3>
+        <p class="section-lead">Dynamo main built from source on each vLLM release the newest Dynamo release does not ship yet, plus the vLLM nightly.</p>
+        <p class="notice">Unofficial combination: import-tested only, not verified on GPU.</p>
+        <div class="table-scroll">
+          <table class="tags-table" id="source-tags-table"></table>
+        </div>
       </div>
     </section>
 

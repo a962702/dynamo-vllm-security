@@ -92,6 +92,41 @@ function compareVersions(a, b) {
   return 0;
 }
 
+// ---------- source builds: Dynamo main on a vLLM no release supports yet ----------
+
+const SOURCE_NOTICE = "Unofficial combination: import-tested only, not verified on GPU.";
+
+// Summaries and history rows written before source builds existed have no kind.
+function isSource(entry) {
+  return entry?.kind === "source";
+}
+
+function vllmLabel(entry) {
+  if (entry.vllm_version) return entry.vllm_version;
+  if (entry.vllm_tag?.startsWith("nightly")) return "nightly";
+  return entry.vllm_tag ?? "?";
+}
+
+// "1.7.0" for releases, "main@d48216c + vLLM 0.34.0" for source builds.
+function displayName(entry) {
+  if (!isSource(entry)) return entry.version;
+  return `main@${(entry.dynamo_commit ?? "").slice(0, 7) || "?"} + vLLM ${vllmLabel(entry)}`;
+}
+
+// Releases newest first, then source builds (stable vLLM newest first, nightly last).
+function sortEntries(entries) {
+  const official = entries.filter((e) => !isSource(e)).sort((a, b) => compareVersions(b.version, a.version));
+  const nightly = (e) => e.version.endsWith("nightly");
+  const source = entries.filter(isSource).sort((a, b) => (nightly(a) - nightly(b))
+    || compareVersions(b.version.replace(/^main-vllm/, ""), a.version.replace(/^main-vllm/, "")));
+  return [...official, ...source];
+}
+
+function builtFrom(entry) {
+  const sha = entry.dynamo_commit ?? "";
+  return `Dynamo main@${sha.slice(0, 7)} on vllm/vllm-openai:${entry.vllm_tag ?? "?"}`;
+}
+
 // "2026-11-28T02:41:00Z" -> "2026-11-28 02:41 UTC"
 function formatTime(iso) {
   const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})/.exec(iso ?? "");
@@ -494,7 +529,8 @@ function renderOverview(entry) {
     : `<p class="empty">No patched image was published for this version in the latest run.</p>`;
 
   main.innerHTML = `
-    <h2>Dynamo ${escapeHtml(entry.version)} <span class="pill pill-${state.tone}">${state.label}</span></h2>
+    <h2>${isSource(entry) ? "" : "Dynamo "}${escapeHtml(displayName(entry))} <span class="pill pill-${state.tone}">${state.label}</span></h2>
+    ${isSource(entry) ? `<p class="notice">${SOURCE_NOTICE}</p>` : ""}
     ${severityStrip(entry)}
     ${countsTable(entry)}
     ${note ? `<p class="patch-note">${escapeHtml(note)}</p>` : ""}
@@ -504,7 +540,10 @@ function renderOverview(entry) {
   const ok = (value) => (value == null ? "—" : value ? "Yes" : "No");
   side.innerHTML = `
     <dl>
-      <div><dt>Source image</dt><dd><code>${dash(entry.image)}</code></dd></div>
+      ${isSource(entry)
+        ? `<div><dt>Built from</dt><dd>${escapeHtml(builtFrom(entry))}</dd></div>
+           <div><dt>Dynamo commit</dt><dd><a href="https://github.com/ai-dynamo/dynamo/commit/${encodeURIComponent(entry.dynamo_commit ?? "")}"><code>${dash((entry.dynamo_commit ?? "").slice(0, 12))}</code></a></dd></div>`
+        : `<div><dt>Source image</dt><dd><code>${dash(entry.image)}</code></dd></div>`}
       <div><dt>Bundled vLLM</dt><dd>${dash(entry.vllm_version)}</dd></div>
       <div><dt>Scanned</dt><dd>${dash(formatTime(entry.scanned_at))}</dd></div>
       <div><dt>OS packages upgraded</dt><dd>${ok(entry.system_upgrade_ok)}</dd></div>
@@ -515,7 +554,7 @@ function renderOverview(entry) {
   const hero = document.getElementById("hero-copy");
   hero.disabled = !entry.patched_image;
   hero.dataset.copy = entry.patched_image ? `docker pull ${entry.patched_image}` : "";
-  hero.textContent = entry.patched_image ? `Copy pull command for ${entry.version}` : "No image to pull";
+  hero.textContent = entry.patched_image ? `Copy pull command for ${displayName(entry)}` : "No image to pull";
   hero.dataset.label = hero.textContent;
 }
 
@@ -528,12 +567,12 @@ function pair(entry, key) {
   return `<span class="was">${before ?? "—"}</span> <span class="now">${after ?? "—"}</span>`;
 }
 
-function renderTagsTable(entries) {
+function renderTagsTable(entries, tableId, firstColumn) {
   const prefix = registryPrefixOf(entries);
-  document.getElementById("tags-table").innerHTML = `
+  document.getElementById(tableId).innerHTML = `
     <thead>
       <tr>
-        <th scope="col">Dynamo</th><th scope="col">vLLM</th><th scope="col">Critical</th>
+        <th scope="col">${firstColumn}</th><th scope="col">vLLM</th><th scope="col">Critical</th>
         <th scope="col">High</th><th scope="col">All findings</th><th scope="col">Status</th>
         <th scope="col">Patched image</th>
       </tr>
@@ -545,8 +584,8 @@ function renderTagsTable(entries) {
         const short = image && prefix && image.startsWith(prefix) ? image.slice(prefix.length) : image;
         return `
           <tr data-version="${escapeHtml(entry.version)}" tabindex="0">
-            <th scope="row">${escapeHtml(entry.version)}</th>
-            <td>${dash(entry.vllm_version)}</td>
+            <th scope="row">${isSource(entry) ? `main@${escapeHtml((entry.dynamo_commit ?? "").slice(0, 7))}` : escapeHtml(entry.version)}</th>
+            <td>${isSource(entry) ? escapeHtml(vllmLabel(entry)) : dash(entry.vllm_version)}</td>
             <td>${pair(entry, "CRITICAL")}</td>
             <td>${pair(entry, "HIGH")}</td>
             <td>${pair(entry, "total")}</td>
@@ -640,12 +679,12 @@ function renderTrendChart(history, version, phase) {
   });
 }
 
-function wireTrend(history, versions) {
+function wireTrend(history, entries) {
   const versionSelect = document.getElementById("trend-version");
   const typeSelect = document.getElementById("trend-type");
   const known = new Set(history.map((row) => row.version));
-  versionSelect.innerHTML = versions.filter((v) => known.has(v))
-    .map((v) => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join("");
+  versionSelect.innerHTML = entries.filter((e) => known.has(e.version))
+    .map((e) => `<option value="${escapeHtml(e.version)}">${escapeHtml(isSource(e) ? `main + vLLM ${e.version.endsWith("nightly") ? "nightly" : e.version.replace(/^main-vllm/, "")}` : e.version)}</option>`).join("");
   const redraw = () => {
     if (versionSelect.value) renderTrendChart(history, versionSelect.value, typeSelect.value);
   };
@@ -676,11 +715,9 @@ async function populateReportDateSelect() {
 }
 
 function populateReportComboSelect(history, date) {
-  const rows = history
-    .filter((row) => row.date === date && row.status === "ok")
-    .sort((a, b) => compareVersions(b.version, a.version));
+  const rows = sortEntries(history.filter((row) => row.date === date && row.status === "ok"));
   document.getElementById("report-combo").innerHTML = rows
-    .map((row) => `<option value="${escapeHtml(row.version)}|${escapeHtml(row.variant)}">${escapeHtml(row.version)}</option>`)
+    .map((row) => `<option value="${escapeHtml(row.version)}|${escapeHtml(row.variant)}">${escapeHtml(displayName(row))}</option>`)
     .join("");
 }
 
@@ -720,7 +757,10 @@ async function viewSelectedReport() {
     const historyRow = reportHistory.find((row) => row.date === date && row.version === version);
     const summaryEntry = latestSummary.find((entry) => entry.version === version
       && entry.patched_image && entry.patched_image === historyRow?.patched_image);
-    const image = summaryEntry?.image ?? `nvcr.io/nvidia/ai-dynamo/vllm-runtime:${version}`;
+    const source = isSource(historyRow) ? historyRow : null;
+    const image = source
+      ? `${builtFrom(source)} (built from source; ${SOURCE_NOTICE})`
+      : summaryEntry?.image ?? `nvcr.io/nvidia/ai-dynamo/vllm-runtime:${version}`;
     showPrompt({ date, version, image, historyRow, summaryEntry, before, after });
   } else {
     document.getElementById("prompt-block").hidden = true;
@@ -775,8 +815,7 @@ function showVersion(entries, version) {
 
 async function main() {
   wireTheme();
-  const summary = (await loadJson("results/latest/summary.json"))
-    .slice().sort((a, b) => compareVersions(b.version, a.version));
+  const summary = sortEntries(await loadJson("results/latest/summary.json"));
   latestSummary = summary;
   if (!summary.length) throw new Error("the latest run has no images");
 
@@ -788,16 +827,27 @@ async function main() {
   document.getElementById("updated-at").textContent = lastRun ? `Last run ${formatTime(lastRun)}` : "Last run time unknown";
 
   const picker = document.getElementById("version-select");
-  picker.innerHTML = summary.map((entry, i) => {
+  const releases = summary.filter((e) => !isSource(e));
+  const sources = summary.filter(isSource);
+  const releaseOptions = releases.map((entry, i) => {
     const vllm = entry.vllm_version ? `, vLLM ${entry.vllm_version}` : "";
     const latest = i === 0 ? " (latest)" : "";
     return `<option value="${escapeHtml(entry.version)}">${escapeHtml(entry.version)}${latest}${escapeHtml(vllm)}</option>`;
   }).join("");
+  const sourceOptions = sources
+    .map((entry) => `<option value="${escapeHtml(entry.version)}">${escapeHtml(displayName(entry))}</option>`).join("");
+  picker.innerHTML = sources.length
+    ? `<optgroup label="Releases">${releaseOptions}</optgroup><optgroup label="Source builds (Dynamo main)">${sourceOptions}</optgroup>`
+    : releaseOptions;
   picker.addEventListener("change", () => showVersion(summary, picker.value));
   showVersion(summary, summary[0].version);
 
-  renderTagsTable(summary);
-  const tagsTable = document.getElementById("tags-table");
+  renderTagsTable(releases, "tags-table", "Dynamo");
+  if (sources.length) {
+    renderTagsTable(sources, "source-tags-table", "Dynamo commit");
+    document.getElementById("source-tags").hidden = false;
+  }
+  const tagsTable = document.getElementById("panel-tags");
   const openRow = (row) => {
     showVersion(summary, row.dataset.version);
     selectTab("overview");
@@ -822,7 +872,7 @@ async function main() {
     scanHistory = [];
   }
   reportHistory = scanHistory;
-  const redrawTrend = wireTrend(scanHistory, summary.map((e) => e.version));
+  const redrawTrend = wireTrend(scanHistory, summary);
   wireTabs(redrawTrend);
   const fromHash = location.hash.slice(1);
   if (TAB_NAMES.includes(fromHash) && fromHash !== "overview") {
