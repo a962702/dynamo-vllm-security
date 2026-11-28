@@ -78,7 +78,7 @@ def test_merge_with_expected_fills_missing_as_job_failed():
     assert merged[0]["status"] == "ok"
     assert merged[1] == {
         "version": "v0.28.0", "variant": "cpu", "image": "vllm/vllm-openai-cpu:v0.28.0",
-        "scanned_at": None, "before": None, "after": None,
+        "vllm_version": None, "scanned_at": None, "before": None, "after": None,
         "system_upgrade_ok": None, "python_upgrade_ok": None,
         "patched_image": None, "status": "job_failed",
     }
@@ -372,3 +372,16 @@ def test_run_prunes_reports_older_than_seven_days(tmp_path):
     assert not stale_dir.exists()
     index = json.loads((results_dir / "reports" / "index.json").read_text())
     assert index == ["2026-08-30"]
+
+
+def test_history_line_includes_vllm_version():
+    entries = [{"version": "1.7.0", "variant": "gpu", "vllm_version": "0.33.0", "before": None, "after": None,
+                "patched_image": None, "status": "ok"}]
+    assert json.loads(build_history_lines(entries, date="2026-11-28")[0])["vllm_version"] == "0.33.0"
+
+
+def test_job_failed_entry_has_null_vllm_version():
+    expected = [{"version": "1.7.0", "variant": "gpu", "image": "nvcr.io/nvidia/ai-dynamo/vllm-runtime:1.7.0"}]
+    merged, = merge_with_expected(expected, {})
+    assert merged["status"] == "job_failed"
+    assert "vllm_version" in merged and merged["vllm_version"] is None

@@ -17,14 +17,15 @@ def _format_counts(counts: dict | None) -> str:
 
 def render_summary_table(entries: list[dict]) -> str:
     header = (
-        "| Version | Variant | Before (C/H/M/L/U) | After (C/H/M/L/U) | Status | Patched Image |\n"
+        "| Dynamo | vLLM | Before (C/H/M/L/U) | After (C/H/M/L/U) | Status | Patched Image |\n"
         "|---|---|---|---|---|---|"
     )
     rows = []
     for entry in entries:
         patched = entry.get("patched_image") or "-"
+        vllm = entry.get("vllm_version") or "-"
         rows.append(
-            f"| {entry['version']} | {entry['variant']} | "
+            f"| {entry['version']} | {vllm} | "
             f"{_format_counts(entry.get('before'))} | {_format_counts(entry.get('after'))} | "
             f"{entry.get('status')} | {patched} |"
         )

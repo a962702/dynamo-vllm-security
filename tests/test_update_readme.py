@@ -56,3 +56,19 @@ def test_update_readme_raises_when_markers_missing():
         assert False, "expected ValueError"
     except ValueError:
         pass
+
+
+def test_render_summary_table_dynamo_columns():
+    counts = {"CRITICAL": 1, "HIGH": 2, "MEDIUM": 3, "LOW": 4, "UNKNOWN": 0, "total": 10}
+    table = render_summary_table([
+        {"version": "1.7.0", "variant": "gpu", "vllm_version": "0.33.0", "before": counts, "after": counts,
+         "status": "ok", "patched_image": "ghcr.io/o/dynamo-vllm-security/vllm-runtime:1.7.0-20261128"},
+        {"version": "1.6.2", "variant": "gpu", "vllm_version": None, "before": None, "after": None,
+         "status": "job_failed", "patched_image": None},
+    ])
+    lines = table.splitlines()
+    assert lines[0] == "| Dynamo | vLLM | Before (C/H/M/L/U) | After (C/H/M/L/U) | Status | Patched Image |"
+    assert lines[1] == "|---|---|---|---|---|---|"
+    assert lines[2] == ("| 1.7.0 | 0.33.0 | 1/2/3/4/0 | 1/2/3/4/0 | ok | "
+                        "ghcr.io/o/dynamo-vllm-security/vllm-runtime:1.7.0-20261128 |")
+    assert lines[3] == "| 1.6.2 | - | - | - | job_failed | - |"
