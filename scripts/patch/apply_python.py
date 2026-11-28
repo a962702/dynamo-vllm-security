@@ -1,9 +1,9 @@
-"""Apply a gen_patch.py plan inside the image being patched (stdlib only).
+"""Apply a gen_patch.py plan inside the Dynamo image being patched (stdlib only).
 
 Usage: python3 -I apply_python.py <plan.json> <result.json>
 
 Each package is upgraded on its own:
-  * protected packages (vllm, torch & co., anything not installed from an
+  * protected packages (vllm, torch, ai-dynamo, nixl & co., anything not installed from an
     index) are pinned to their installed versions and never rebuilt;
   * the packages that depend on the target are requested along with it (at
     their installed version or newer), so the resolver can move a family pinned
@@ -27,11 +27,15 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-# Core of the image: changing these needs a rebuild, not a patch.
+# Core of the image: changing these needs a rebuild, not a patch. Besides the
+# vLLM stack this covers what Dynamo builds and pins together with it.
 PROTECTED = {
-    "vllm", "torch", "torchvision", "torchaudio", "triton",
-    "numpy", "transformers", "xformers", "flashinfer-python", "flash-attn",
+    "vllm", "torch", "torchvision", "torchaudio", "triton", "numpy", "transformers", "tokenizers",
+    "xformers", "flash-attn", "ai-dynamo", "ai-dynamo-runtime", "nixl", "nixl-cu12", "nixl-cu13",
+    "gpu-memory-service", "modelexpress", "vllm-omni", "deep-ep", "lmcache",
 }
+# flashinfer ships as many per-arch wheels (flashinfer-jit-cache-sm90a, ...).
+PROTECTED_PREFIXES = ("flashinfer-",)
 
 
 class RollbackFailed(Exception):
@@ -123,7 +127,9 @@ def merge_inspected(found: dict[str, dict]) -> dict[str, dict]:
 
 
 def is_protected(name: str, info: dict) -> bool:
-    return name in PROTECTED or "+" in info["version"] or info["direct_url"]
+    name = normalize(name)
+    return (name in PROTECTED or name.startswith(PROTECTED_PREFIXES)
+            or "+" in info["version"] or info["direct_url"])
 
 
 def dependents(target: str, meta: dict[str, dict]) -> set[str]:

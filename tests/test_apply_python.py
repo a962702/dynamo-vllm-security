@@ -100,3 +100,20 @@ def test_downgrades_flags_lower_versions_and_removals_only():
 def test_merge_inspected_keeps_the_copy_that_shadows_the_other():
     merged = merge_inspected({"importlib_metadata": pkg("8.7.1"), "importlib-metadata": pkg("4.6.4")})
     assert merged["importlib-metadata"]["version"] == "8.7.1"
+
+
+DYNAMO_STACK = [
+    "vllm", "torch", "torchvision", "torchaudio", "triton", "numpy", "transformers", "tokenizers",
+    "xformers", "flash-attn", "ai-dynamo", "ai-dynamo-runtime", "nixl", "nixl-cu12", "nixl-cu13",
+    "gpu-memory-service", "modelexpress", "vllm-omni", "deep-ep", "lmcache",
+]
+
+
+def test_dynamo_stack_is_protected():
+    for name in DYNAMO_STACK + ["deep_ep", "Deep_EP", "flashinfer-jit-cache-sm90a", "flashinfer-python",
+                                "flashinfer_cubin"]:
+        assert is_protected(name, pkg("1.0")), name
+
+
+def test_ordinary_package_not_protected():
+    assert not is_protected("urllib3", pkg("2.0.0"))

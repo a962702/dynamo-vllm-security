@@ -1,4 +1,4 @@
-"""Build a Python fix plan for a vLLM image from its Trivy report.
+"""Build a Python fix plan for a Dynamo vLLM runtime image from its Trivy report.
 
 The plan is consumed inside the image by scripts/patch/apply_python.py. OS
 packages are handled separately by scripts/patch/fix-os.sh (apt-get upgrade).
