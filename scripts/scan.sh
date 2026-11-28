@@ -11,14 +11,14 @@ derive_image_name() {
 
 build_patched_image_tag() {
   local ghcr_owner="$1" image_name="$2" version="$3" scan_date="$4"
-  echo "ghcr.io/${ghcr_owner}/vllm-security/${image_name}:${version}-${scan_date}${TAG_SUFFIX:-}"
+  echo "ghcr.io/${ghcr_owner}/dynamo-vllm-security/${image_name}:${version}-${scan_date}${TAG_SUFFIX:-}"
 }
 
 now_iso() {
   date -u +%Y-%m-%dT%H:%M:%SZ
 }
 
-PATCH_RESULT_PATH=/usr/share/vllm-security/patch-result.json
+PATCH_RESULT_PATH=/usr/share/dynamo-vllm-security/patch-result.json
 
 # Disk/memory at each phase: a runner that dies mid-scan leaves no other trace.
 log_resources() {
@@ -32,8 +32,8 @@ write_os_dockerfile() {
   cat <<EOF
 FROM ${base}
 USER root
-COPY fix-os.sh /tmp/vllm-security/fix-os.sh
-RUN bash /tmp/vllm-security/fix-os.sh && rm -rf /tmp/vllm-security
+COPY fix-os.sh /tmp/dynamo-vllm-security/fix-os.sh
+RUN bash /tmp/dynamo-vllm-security/fix-os.sh && rm -rf /tmp/dynamo-vllm-security
 USER ${orig_user}
 EOF
 }
@@ -45,16 +45,34 @@ write_python_dockerfile() {
   cat <<EOF
 FROM ${base}
 USER root
-COPY . /tmp/vllm-security
-RUN python3 -I /tmp/vllm-security/apply_python.py /tmp/vllm-security/plan.json ${PATCH_RESULT_PATH} \\
- && rm -rf /tmp/vllm-security
+COPY . /tmp/dynamo-vllm-security
+RUN python3 -I /tmp/dynamo-vllm-security/apply_python.py /tmp/dynamo-vllm-security/plan.json ${PATCH_RESULT_PATH} \\
+ && rm -rf /tmp/dynamo-vllm-security
 USER ${orig_user}
 EOF
 }
 
 # Every module the original image can import must still import after patching.
-# amdsmi: vllm's ROCm platform detection (needs libamd_smi from amd-smi-lib).
-SMOKE_MODULES="vllm pkg_resources amdsmi"
+# dynamo._core is the Rust extension; *.main are the worker and frontend entry
+# points. All of them import without a GPU.
+SMOKE_MODULES="vllm dynamo._core dynamo.runtime dynamo.vllm.main dynamo.frontend.main pkg_resources"
+
+# The vLLM release bundled in the image (empty when it can't be read).
+vllm_version_of() {
+  docker run --rm --entrypoint python3 "$1" \
+    -c 'import importlib.metadata as m; print(m.version("vllm"))' 2>/dev/null || true
+}
+
+# Tag the patched image for ghcr and push it; prints the tag on success.
+# SKIP_PUSH=1 (local runs) tags without pushing.
+push_patched_image() {
+  local local_tag="$1" remote_tag="$2"
+  docker tag "${local_tag}" "${remote_tag}" || return 0
+  if [ "${SKIP_PUSH:-}" != "1" ] && ! docker push "${remote_tag}" >&2; then
+    return 0
+  fi
+  echo "${remote_tag}"
+}
 
 # OS packages the Python layer removed (python3-pip itself is expected to go).
 removed_os_packages() {
@@ -105,7 +123,7 @@ print(json.dumps({
 write_failure_summary() {
   local status="$1"
   cat > "${OUT_DIR}/${SAFE_NAME}.json" <<EOF
-{"version":"${VERSION}","variant":"${VARIANT}","image":"${IMAGE}","scanned_at":"$(now_iso)","before":null,"after":null,"system_upgrade_ok":null,"python_upgrade_ok":null,"patched_image":null,"status":"${status}"}
+{"version":"${VERSION}","variant":"${VARIANT}","image":"${IMAGE}","vllm_version":${VLLM_VERSION_JSON:-null},"scanned_at":"$(now_iso)","before":null,"after":null,"system_upgrade_ok":null,"python_upgrade_ok":null,"patched_image":null,"status":"${status}"}
 EOF
 }
 
@@ -125,6 +143,12 @@ main() {
     exit 0
   fi
 
+  VLLM_VERSION="$(vllm_version_of "${IMAGE}")"
+  VLLM_VERSION_JSON="null"
+  if [ -n "${VLLM_VERSION}" ]; then
+    VLLM_VERSION_JSON="\"${VLLM_VERSION}\""
+  fi
+
   log_resources "pulled"
   echo "Scanning ${IMAGE} (before)"
   if ! trivy image --scanners vuln --parallel 1 --timeout 60m --format json -o "${OUT_DIR}/${SAFE_NAME}-before.json" "${IMAGE}"; then
@@ -139,8 +163,8 @@ main() {
   BUILD_DIR="$(mktemp -d)"
   cp -r "${SCRIPT_DIR}/patch/." "${BUILD_DIR}/"
 
-  OS_LOCAL_TAG="vllm-security-os:${VARIANT}-${VERSION}"
-  PATCHED_LOCAL_TAG="vllm-security-patched:${VARIANT}-${VERSION}"
+  OS_LOCAL_TAG="dynamo-vllm-security-os:${VARIANT}-${VERSION}"
+  PATCHED_LOCAL_TAG="dynamo-vllm-security-patched:${VARIANT}-${VERSION}"
   PATCH_RESULT_FILE="${OUT_DIR}/patch-${VERSION}-${VARIANT}.json"
   SYSTEM_UPGRADE_OK=false
   PYTHON_UPGRADE_OK=false
@@ -180,11 +204,8 @@ main() {
 
   log_resources "patched"
   if trivy image --scanners vuln --parallel 1 --timeout 60m --format json -o "${OUT_DIR}/${SAFE_NAME}-after.json" "${PATCHED_LOCAL_TAG}"; then
-    PATCHED_IMAGE="$(build_patched_image_tag "${GHCR_OWNER}" "${IMAGE_NAME}" "${VERSION}" "${SCAN_DATE}")"
-    docker tag "${PATCHED_LOCAL_TAG}" "${PATCHED_IMAGE}"
-    if ! docker push "${PATCHED_IMAGE}"; then
-      PATCHED_IMAGE=""
-    fi
+    PATCHED_IMAGE="$(push_patched_image "${PATCHED_LOCAL_TAG}" \
+      "$(build_patched_image_tag "${GHCR_OWNER}" "${IMAGE_NAME}" "${VERSION}" "${SCAN_DATE}")")"
   fi
 
   BEFORE_COUNTS="$(python3 "${SCRIPT_DIR}/aggregate.py" count-severity "${OUT_DIR}/${SAFE_NAME}-before.json")"
@@ -204,6 +225,7 @@ main() {
   "version": "${VERSION}",
   "variant": "${VARIANT}",
   "image": "${IMAGE}",
+  "vllm_version": ${VLLM_VERSION_JSON},
   "scanned_at": "$(now_iso)",
   "before": ${BEFORE_COUNTS},
   "after": ${AFTER_COUNTS},

@@ -2,9 +2,8 @@
 # Remove every pip installation (pip vendors vulnerable urllib3/msgpack/setuptools).
 # uv remains the package manager.
 # apt-owned pip is purged via apt so dpkg stays consistent -- but only when
-# nothing else goes with it: on ROCm images rocm-dev and amd-smi-lib depend on
-# python3-pip, and amd-smi-lib's libamd_smi is what vllm uses to find the GPUs.
-# In that case apt's pip is kept and reported ("KEPT: ...").
+# nothing else goes with it (another apt package depending on python3-pip would
+# be removed too). In that case apt's pip is kept and reported ("KEPT: ...").
 set -euo pipefail
 if dpkg -s python3-pip >/dev/null 2>&1; then
     also_removed="$(apt-get -s purge python3-pip | awk '/^Purg|^Remv/ && $2 != "python3-pip" {print $2}' | xargs)"
