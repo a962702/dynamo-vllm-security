@@ -3,6 +3,11 @@ set -euo pipefail
 
 # Required env vars: IMAGE_REPO, VERSION, VARIANT, GHCR_OWNER, OUT_DIR, SCAN_DATE
 # Optional: TAG_SUFFIX (appended to the pushed tag; set on non-default branches)
+# Source builds (Dynamo main built in the workflow) also set:
+#   SKIP_PULL=1             the image was built locally; check it instead of pulling
+#   PATCHED_IMAGE_NAME      ghcr image name (default: derived from IMAGE_REPO)
+#   PATCHED_TAG_VERSION     tag stem before the date (default: VERSION)
+#   KIND, DYNAMO_COMMIT, VLLM_TAG   provenance recorded in the summary
 
 derive_image_name() {
   local image_repo="$1"
@@ -12,6 +17,31 @@ derive_image_name() {
 build_patched_image_tag() {
   local ghcr_owner="$1" image_name="$2" version="$3" scan_date="$4"
   echo "ghcr.io/${ghcr_owner}/dynamo-vllm-security/${image_name}:${version}-${scan_date}${TAG_SUFFIX:-}"
+}
+
+# The pushed tag, honouring the source-build overrides.
+patched_tag() {
+  local ghcr_owner="$1" image_name="$2" version="$3" scan_date="$4"
+  build_patched_image_tag "${ghcr_owner}" "${PATCHED_IMAGE_NAME:-${image_name}}" \
+    "${PATCHED_TAG_VERSION:-${version}}" "${scan_date}"
+}
+
+json_or_null() {
+  if [ -n "$1" ]; then echo "\"$1\""; else echo "null"; fi
+}
+
+# "kind", "dynamo_commit" and "vllm_tag" summary fields (no braces).
+provenance_fields() {
+  echo "\"kind\":$(json_or_null "${KIND:-official}"),\"dynamo_commit\":$(json_or_null "${DYNAMO_COMMIT:-}"),\"vllm_tag\":$(json_or_null "${VLLM_TAG:-}")"
+}
+
+# Pull the image, or with SKIP_PULL=1 only check that the local build exists.
+fetch_image() {
+  if [ "${SKIP_PULL:-}" = "1" ]; then
+    docker image inspect "$1" >/dev/null
+  else
+    docker pull "$1"
+  fi
 }
 
 now_iso() {
@@ -123,7 +153,7 @@ print(json.dumps({
 write_failure_summary() {
   local status="$1"
   cat > "${OUT_DIR}/${SAFE_NAME}.json" <<EOF
-{"version":"${VERSION}","variant":"${VARIANT}","image":"${IMAGE}","vllm_version":${VLLM_VERSION_JSON:-null},"scanned_at":"$(now_iso)","before":null,"after":null,"system_upgrade_ok":null,"python_upgrade_ok":null,"patched_image":null,"status":"${status}"}
+{"version":"${VERSION}","variant":"${VARIANT}","image":"${IMAGE}",$(provenance_fields),"vllm_version":${VLLM_VERSION_JSON:-null},"scanned_at":"$(now_iso)","before":null,"after":null,"system_upgrade_ok":null,"python_upgrade_ok":null,"patched_image":null,"status":"${status}"}
 EOF
 }
 
@@ -137,8 +167,8 @@ main() {
 
   mkdir -p "${OUT_DIR}"
 
-  echo "Pulling ${IMAGE}"
-  if ! docker pull "${IMAGE}"; then
+  echo "Fetching ${IMAGE}"
+  if ! fetch_image "${IMAGE}"; then
     write_failure_summary "pull_failed"
     exit 0
   fi
@@ -205,7 +235,7 @@ main() {
   log_resources "patched"
   if trivy image --scanners vuln --parallel 1 --timeout 60m --format json -o "${OUT_DIR}/${SAFE_NAME}-after.json" "${PATCHED_LOCAL_TAG}"; then
     PATCHED_IMAGE="$(push_patched_image "${PATCHED_LOCAL_TAG}" \
-      "$(build_patched_image_tag "${GHCR_OWNER}" "${IMAGE_NAME}" "${VERSION}" "${SCAN_DATE}")")"
+      "$(patched_tag "${GHCR_OWNER}" "${IMAGE_NAME}" "${VERSION}" "${SCAN_DATE}")")"
   fi
 
   BEFORE_COUNTS="$(python3 "${SCRIPT_DIR}/aggregate.py" count-severity "${OUT_DIR}/${SAFE_NAME}-before.json")"
@@ -225,6 +255,7 @@ main() {
   "version": "${VERSION}",
   "variant": "${VARIANT}",
   "image": "${IMAGE}",
+  $(provenance_fields),
   "vllm_version": ${VLLM_VERSION_JSON},
   "scanned_at": "$(now_iso)",
   "before": ${BEFORE_COUNTS},

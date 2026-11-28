@@ -98,4 +98,34 @@ for fn in write_source_dockerfile build_source_wheel source_build_ok source_buil
   fi
 done
 
+assert_eq "null" "$(json_or_null "")" "json_or_null maps empty to null"
+assert_eq '"v0.34.0"' "$(json_or_null v0.34.0)" "json_or_null quotes a value"
+
+out_dir="$(mktemp -d)"
+( OUT_DIR="${out_dir}" SAFE_NAME=s VERSION=main-vllm0.34.0 VARIANT=source IMAGE=i \
+  KIND=source DYNAMO_COMMIT=abc VLLM_TAG=v0.34.0 write_failure_summary build_failed )
+assert_eq "source abc v0.34.0" \
+  "$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["kind"], d["dynamo_commit"], d["vllm_tag"])' "${out_dir}/s.json")" \
+  "failure summary records source-build provenance"
+( unset KIND DYNAMO_COMMIT VLLM_TAG; OUT_DIR="${out_dir}" SAFE_NAME=o VERSION=1.7.0 VARIANT=gpu IMAGE=i write_failure_summary pull_failed )
+assert_eq "official None None" \
+  "$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["kind"], d["dynamo_commit"], d["vllm_tag"])' "${out_dir}/o.json")" \
+  "failure summary defaults to an official image"
+rm -rf "${out_dir}"
+
+fetch_log="$(mktemp)"
+( docker() { echo "$*" >> "${fetch_log}"; }; SKIP_PULL=1 fetch_image local/x:y )
+assert_eq "image inspect local/x:y" "$(cat "${fetch_log}")" "SKIP_PULL=1 checks the local image instead of pulling"
+: > "${fetch_log}"
+( docker() { echo "$*" >> "${fetch_log}"; }; fetch_image nvcr.io/a:b )
+assert_eq "pull nvcr.io/a:b" "$(cat "${fetch_log}")" "fetch_image pulls by default"
+rm -f "${fetch_log}"
+
+assert_eq "ghcr.io/a962702/dynamo-vllm-security/vllm-runtime-main:vllm0.34.0-d48216c-20261129" \
+  "$(PATCHED_IMAGE_NAME=vllm-runtime-main PATCHED_TAG_VERSION=vllm0.34.0-d48216c patched_tag a962702 vllm-runtime 1.7.0 20261129)" \
+  "patched_tag honours the source-build name and tag overrides"
+assert_eq "ghcr.io/a962702/dynamo-vllm-security/vllm-runtime:1.7.0-20261129" \
+  "$(unset PATCHED_IMAGE_NAME PATCHED_TAG_VERSION; patched_tag a962702 vllm-runtime 1.7.0 20261129)" \
+  "patched_tag defaults to the official name and version"
+
 exit ${fail}
