@@ -81,6 +81,7 @@ def test_merge_with_expected_fills_missing_as_job_failed():
         "vllm_version": None, "scanned_at": None, "before": None, "after": None,
         "system_upgrade_ok": None, "python_upgrade_ok": None,
         "patched_image": None, "status": "job_failed",
+        "kind": "official", "dynamo_commit": None, "vllm_tag": None,
     }
 
 
@@ -385,3 +386,27 @@ def test_job_failed_entry_has_null_vllm_version():
     merged, = merge_with_expected(expected, {})
     assert merged["status"] == "job_failed"
     assert "vllm_version" in merged and merged["vllm_version"] is None
+
+
+def test_merge_job_failed_keeps_source_provenance():
+    expected = [{"version": "main-vllm0.34.0", "variant": "source", "kind": "source",
+                 "image": "b/vllm-runtime-main:main-vllm0.34.0", "vllm_tag": "v0.34.0",
+                 "dynamo_commit": "d48216c0"}]
+    [entry] = merge_with_expected(expected, {})
+    assert (entry["status"], entry["kind"], entry["vllm_tag"], entry["dynamo_commit"]) == (
+        "job_failed", "source", "v0.34.0", "d48216c0")
+
+
+def test_merge_defaults_kind_official():
+    expected = [{"version": "1.7.0", "variant": "gpu", "image": "i"}]
+    [entry] = merge_with_expected(expected, {("1.7.0", "gpu"): {"version": "1.7.0", "variant": "gpu"}})
+    assert entry["kind"] == "official"
+
+
+def test_history_lines_carry_kind_and_commit():
+    [line] = build_history_lines([{"version": "main-vllm-nightly", "variant": "source", "kind": "source",
+                                   "dynamo_commit": "abc", "vllm_tag": "nightly-x"}], "2026-11-29")
+    row = json.loads(line)
+    assert (row["kind"], row["dynamo_commit"], row["vllm_tag"]) == ("source", "abc", "nightly-x")
+    [old] = build_history_lines([{"version": "1.7.0", "variant": "gpu"}], "2026-11-29")
+    assert json.loads(old)["kind"] == "official"

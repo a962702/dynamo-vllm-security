@@ -29,12 +29,22 @@ def _cli_count_severity(path: str) -> None:
     print(json.dumps(severity_counts(report)))
 
 
+def _provenance(entry: dict) -> dict:
+    """Where an image came from; summaries older than source builds are official."""
+    return {
+        "kind": entry.get("kind") or "official",
+        "dynamo_commit": entry.get("dynamo_commit"),
+        "vllm_tag": entry.get("vllm_tag"),
+    }
+
+
 def merge_with_expected(expected: list[dict], found_summaries: dict[tuple[str, str], dict]) -> list[dict]:
     merged = []
     for combo in expected:
         key = (combo["version"], combo["variant"])
         if key in found_summaries:
-            merged.append(found_summaries[key])
+            found = found_summaries[key]
+            merged.append({**found, **_provenance(found)})
         else:
             merged.append(
                 {
@@ -49,6 +59,7 @@ def merge_with_expected(expected: list[dict], found_summaries: dict[tuple[str, s
                     "python_upgrade_ok": None,
                     "patched_image": None,
                     "status": "job_failed",
+                    **_provenance(combo),
                 }
             )
     return merged
@@ -66,6 +77,7 @@ def build_history_lines(entries: list[dict], date: str) -> list[str]:
             "after": entry.get("after"),
             "patched_image": entry.get("patched_image"),
             "status": entry.get("status"),
+            **_provenance(entry),
         }
         lines.append(json.dumps(row, sort_keys=True))
     return lines
