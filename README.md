@@ -70,6 +70,19 @@ runs push `-test` tags and never publish the dashboard.
 
 <!-- scan-summary:start -->
 
-_No scan has run yet._
+_Last scanned: 2026-11-28T15:04:46Z_ · [Full dashboard](https://a962702.github.io/dynamo-vllm-security/)
+
+| Dynamo | vLLM | Before (C/H/M/L/U) | After (C/H/M/L/U) | Status | Patched Image |
+|---|---|---|---|---|---|
+| 1.7.0 | 0.33.0 | 52/858/1635/1628/4 | 13/190/517/329/4 | ok | ghcr.io/a962702/dynamo-vllm-security/vllm-runtime:1.7.0-20261128 |
+| 1.6.2 | 0.31.0 | 71/1139/2044/2121/4 | 15/203/575/351/4 | ok | ghcr.io/a962702/dynamo-vllm-security/vllm-runtime:1.6.2-20261128 |
+| 1.6.1 | 0.31.0 | 71/1148/2046/2127/4 | 15/207/575/351/4 | ok | ghcr.io/a962702/dynamo-vllm-security/vllm-runtime:1.6.1-20261128 |
+| 1.6.0 | 0.31.0 | 82/1214/2121/2131/4 | 20/248/634/357/4 | ok | ghcr.io/a962702/dynamo-vllm-security/vllm-runtime:1.6.0-20261128 |
+| 1.5.1 | 0.28.0 | 100/1421/2610/2269/4 | 26/331/730/360/4 | ok | ghcr.io/a962702/dynamo-vllm-security/vllm-runtime:1.5.1-20261128 |
+| 1.5.0 | 0.28.0 | 100/1423/2610/2279/4 | 26/332/730/365/4 | ok | ghcr.io/a962702/dynamo-vllm-security/vllm-runtime:1.5.0-20261128 |
+| 1.4.2 | 0.26.0 | 98/1408/2629/2297/4 | 25/321/722/369/4 | ok | ghcr.io/a962702/dynamo-vllm-security/vllm-runtime:1.4.2-20261128 |
+| 1.4.1 | 0.26.0 | 98/1408/2633/2303/4 | 25/321/724/372/4 | ok | ghcr.io/a962702/dynamo-vllm-security/vllm-runtime:1.4.1-20261128 |
+| 1.4.0 | 0.26.0 | 98/1408/2633/2303/4 | 25/321/724/372/4 | ok | ghcr.io/a962702/dynamo-vllm-security/vllm-runtime:1.4.0-20261128 |
+| 1.3.1 | 0.23.0 | 119/1830/3317/2868/8 | 27/440/839/369/8 | ok | ghcr.io/a962702/dynamo-vllm-security/vllm-runtime:1.3.1-20261128 |
 
 <!-- scan-summary:end -->
