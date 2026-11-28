@@ -128,4 +128,11 @@ assert_eq "ghcr.io/a962702/dynamo-vllm-security/vllm-runtime:1.7.0-20261129" \
   "$(unset PATCHED_IMAGE_NAME PATCHED_TAG_VERSION; patched_tag a962702 vllm-runtime 1.7.0 20261129)" \
   "patched_tag defaults to the official name and version"
 
+assert_eq "vllm dynamo._core dynamo.runtime dynamo.vllm.main dynamo.frontend.main" "${BUILD_SMOKE_MODULES}" \
+  "a source build must import vLLM and the Dynamo worker/frontend"
+assert_eq "ok" "$(docker() { return 0; }; build_imports_ok img >/dev/null && echo ok)" \
+  "build_imports_ok passes when every module imports"
+assert_eq "fail" "$(docker() { [[ "$*" != *dynamo.vllm.main* ]]; }; build_imports_ok img >/dev/null || echo fail)" \
+  "build_imports_ok fails when one module does not import"
+
 exit ${fail}

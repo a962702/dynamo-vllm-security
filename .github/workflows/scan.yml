@@ -275,9 +275,13 @@ jobs:
     # Commits to the default branch and replaces gh-pages, so only runs from the
     # default branch publish; runs on other branches stop at the aggregate artifact.
     # A filtered run would replace the day's results with a partial set.
+    # An explicit status check: the implicit success() also looks at aggregate's
+    # own needs, so a skipped or failed scan/build cell would otherwise skip the
+    # whole day's publish even though aggregate covered it with job_failed rows.
     if: >-
-      github.ref_name == github.event.repository.default_branch
-      && !github.event.inputs.only_version
+      ${{ !cancelled() && needs.aggregate.result == 'success'
+      && github.ref_name == github.event.repository.default_branch
+      && !github.event.inputs.only_version }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7

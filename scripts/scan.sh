@@ -87,6 +87,21 @@ EOF
 # points. All of them import without a GPU.
 SMOKE_MODULES="vllm dynamo._core dynamo.runtime dynamo.vllm.main dynamo.frontend.main pkg_resources"
 
+# A source build is never released by upstream, so nothing guarantees Dynamo
+# main and this vLLM fit together: the build itself must import all of these,
+# or it is reported as smoke_failed and not pushed.
+BUILD_SMOKE_MODULES="vllm dynamo._core dynamo.runtime dynamo.vllm.main dynamo.frontend.main"
+
+build_imports_ok() {
+  local image="$1" module
+  for module in ${BUILD_SMOKE_MODULES}; do
+    if ! docker run --rm --entrypoint python3 "${image}" -c "import ${module}"; then
+      echo "source build cannot import ${module}"
+      return 1
+    fi
+  done
+}
+
 # The vLLM release bundled in the image (empty when it can't be read).
 vllm_version_of() {
   docker run --rm --entrypoint python3 "$1" \
@@ -177,6 +192,11 @@ main() {
   VLLM_VERSION_JSON="null"
   if [ -n "${VLLM_VERSION}" ]; then
     VLLM_VERSION_JSON="\"${VLLM_VERSION}\""
+  fi
+
+  if [ "${KIND:-official}" = "source" ] && ! build_imports_ok "${IMAGE}"; then
+    write_failure_summary "smoke_failed"
+    exit 0
   fi
 
   log_resources "pulled"

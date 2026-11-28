@@ -139,6 +139,7 @@ function dash(value) {
 
 // How far the patch got for one image.
 function patchState(entry) {
+  if (entry.status === "smoke_failed") return { label: "Import failed", tone: "bad" };
   if (entry.status !== "ok") return { label: "Scan failed", tone: "bad" };
   if (!entry.patched_image) return { label: "Not published", tone: "bad" };
   if (!entry.python_patch) return { label: "OS only", tone: "warn" };
