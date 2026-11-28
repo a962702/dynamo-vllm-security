@@ -54,8 +54,10 @@ NVIDIA — functional correctness is not guaranteed.
 python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
 .venv/bin/python -m pytest -q && bash tests/test_scan_sh.sh
 
-# Scan and patch one version without pushing (needs Docker, Trivy and ~80 GB free disk)
-IMAGE_REPO=nvcr.io/nvidia/ai-dynamo/vllm-runtime VERSION=1.7.0 VARIANT=gpu \
+# Scan and patch one version without pushing. Needs Docker, Trivy and about 120 GB free:
+# the ~40 GB image, a second copy in the BuildKit cache, and Trivy's ~40 GB image export
+# in TMPDIR (point TMPDIR at a real disk when /tmp is a small tmpfs).
+TMPDIR=$HOME/.cache/dvs-tmp IMAGE_REPO=nvcr.io/nvidia/ai-dynamo/vllm-runtime VERSION=1.7.0 VARIANT=gpu \
 GHCR_OWNER=<owner> OUT_DIR=scan-out SCAN_DATE=$(date -u +%Y%m%d) \
 TAG_SUFFIX=-local SKIP_PUSH=1 ./scripts/scan.sh
 ```
