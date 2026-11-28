@@ -48,6 +48,26 @@ impact assessment deck for your security team.
 Patched images are best-effort security artifacts, not builds supported by
 NVIDIA — functional correctness is not guaranteed.
 
+## Source builds: Dynamo main with newer vLLM
+
+Dynamo releases lag vLLM. Each day the pipeline also builds Dynamo `main` from
+source (upstream `container/render.py --framework vllm --target runtime`) for
+every vLLM the newest Dynamo release does not ship yet:
+
+- the stable vLLM releases (`vX.Y.Z`) newer than the version pinned in that
+  release's `container/context.yaml`, at most 3, and only once
+  `vllm/vllm-openai:<tag>` is on Docker Hub — a version drops out as soon as a
+  Dynamo release supports it;
+- the newest vLLM nightly (`vllm/vllm-openai:nightly-<sha>`).
+
+Each build goes through the same scan, patch and rescan steps and is pushed to
+`ghcr.io/<owner>/dynamo-vllm-security/vllm-runtime-main:vllm<X.Y.Z>-<dynamo sha7>-<scan-date>`
+(nightly: `vllm-nightly-<vllm sha7>-<dynamo sha7>-<scan-date>`). These are
+unofficial combinations: they are only checked to import vLLM and the Dynamo
+worker and frontend, never run on a GPU. Their tags are not semver, so a
+DynamoGraphDeployment using one needs `runtimeVersionOverride` set to the
+Dynamo version `main` is working towards.
+
 ## Running locally
 
 ```bash

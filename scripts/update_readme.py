@@ -15,13 +15,20 @@ def _format_counts(counts: dict | None) -> str:
     return f"{counts['CRITICAL']}/{counts['HIGH']}/{counts['MEDIUM']}/{counts['LOW']}/{counts['UNKNOWN']}"
 
 
+SOURCE_NOTICE = "Unofficial combination: import-tested only, not verified on GPU."
+
+
+def is_source(entry: dict) -> bool:
+    return entry.get("kind") == "source"
+
+
 def render_summary_table(entries: list[dict]) -> str:
     header = (
         "| Dynamo | vLLM | Before (C/H/M/L/U) | After (C/H/M/L/U) | Status | Patched Image |\n"
         "|---|---|---|---|---|---|"
     )
     rows = []
-    for entry in entries:
+    for entry in (e for e in entries if not is_source(e)):
         patched = entry.get("patched_image") or "-"
         vllm = entry.get("vllm_version") or "-"
         rows.append(
@@ -30,6 +37,28 @@ def render_summary_table(entries: list[dict]) -> str:
             f"{entry.get('status')} | {patched} |"
         )
     return "\n".join([header, *rows])
+
+
+def render_source_table(entries: list[dict]) -> str:
+    """Dynamo main builds against vLLM no release supports yet; "" when none."""
+    sources = [e for e in entries if is_source(e)]
+    if not sources:
+        return ""
+    rows = [
+        f"| main@{(e.get('dynamo_commit') or '-')[:7]} | {e.get('vllm_version') or e.get('vllm_tag') or '-'} | "
+        f"{_format_counts(e.get('before'))} | {_format_counts(e.get('after'))} | "
+        f"{e.get('status')} | {e.get('patched_image') or '-'} |"
+        for e in sources
+    ]
+    return "\n".join([
+        "### Source builds (Dynamo main)",
+        "",
+        f"_{SOURCE_NOTICE}_",
+        "",
+        "| Dynamo commit | vLLM | Before (C/H/M/L/U) | After (C/H/M/L/U) | Status | Patched Image |",
+        "|---|---|---|---|---|---|",
+        *rows,
+    ])
 
 
 def update_readme(readme_text: str, table_md: str, timestamp: str, dashboard_url: str) -> str:
@@ -53,6 +82,9 @@ def main() -> None:
 
     entries = json.loads(args.summary_path.read_text())
     table = render_summary_table(entries)
+    source_table = render_source_table(entries)
+    if source_table:
+        table = f"{table}\n\n{source_table}"
     readme_text = args.readme_path.read_text()
     updated = update_readme(readme_text, table, args.timestamp, args.dashboard_url)
     args.readme_path.write_text(updated)

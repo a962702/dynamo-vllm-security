@@ -72,3 +72,36 @@ def test_render_summary_table_dynamo_columns():
     assert lines[2] == ("| 1.7.0 | 0.33.0 | 1/2/3/4/0 | 1/2/3/4/0 | ok | "
                         "ghcr.io/o/dynamo-vllm-security/vllm-runtime:1.7.0-20261128 |")
     assert lines[3] == "| 1.6.2 | - | - | - | job_failed | - |"
+
+
+from update_readme import render_source_table
+
+COUNTS = {"CRITICAL": 1, "HIGH": 2, "MEDIUM": 3, "LOW": 4, "UNKNOWN": 0, "total": 10}
+SOURCE = {"version": "main-vllm0.34.0", "variant": "source", "kind": "source",
+          "dynamo_commit": "d48216c0e2349a25", "vllm_tag": "v0.34.0", "vllm_version": "0.34.0",
+          "before": COUNTS, "after": COUNTS, "status": "ok",
+          "patched_image": "ghcr.io/o/dynamo-vllm-security/vllm-runtime-main:vllm0.34.0-d48216c-20261129"}
+OFFICIAL = {"version": "1.7.0", "variant": "gpu", "before": COUNTS, "after": COUNTS,
+            "status": "ok", "patched_image": "ghcr.io/o/x:1.7.0-20261129"}
+
+
+def test_source_rows_not_in_official_table():
+    table = render_summary_table([OFFICIAL, SOURCE])
+    assert "1.7.0" in table
+    assert "main-vllm0.34.0" not in table and "vllm-runtime-main" not in table
+
+
+def test_source_table_empty_without_builds():
+    assert render_source_table([OFFICIAL]) == ""
+
+
+def test_source_table_row():
+    table = render_source_table([OFFICIAL, SOURCE, {**SOURCE, "version": "main-vllm-nightly",
+                                                    "vllm_version": None, "vllm_tag": "nightly-abc",
+                                                    "status": "job_failed", "patched_image": None,
+                                                    "before": None, "after": None}])
+    assert table.startswith("### Source builds (Dynamo main)")
+    assert "Unofficial combination: import-tested only, not verified on GPU." in table
+    assert "| main@d48216c | 0.34.0 | 1/2/3/4/0 | 1/2/3/4/0 | ok | ghcr.io/o/dynamo-vllm-security/vllm-runtime-main:vllm0.34.0-d48216c-20261129 |" in table
+    assert "| main@d48216c | nightly-abc | - | - | job_failed | - |" in table
+    assert "1.7.0" not in table
