@@ -117,3 +117,52 @@ def test_dynamo_stack_is_protected():
 
 def test_ordinary_package_not_protected():
     assert not is_protected("urllib3", pkg("2.0.0"))
+
+
+import subprocess
+import zipfile
+
+from apply_python import inspect_env, rollback, version_changes
+
+
+def make_wheel(directory, name, version, requires=()):
+    """A minimal pure-Python wheel; no build tools or network needed."""
+    dist = f"{name}-{version}.dist-info"
+    meta = "".join([f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n",
+                    *(f"Requires-Dist: {r}\n" for r in requires)])
+    files = {
+        f"{name}/__init__.py": "",
+        f"{dist}/METADATA": meta,
+        f"{dist}/WHEEL": "Wheel-Version: 1.0\nGenerator: test\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+    }
+    files[f"{dist}/RECORD"] = "".join(f"{p},,\n" for p in [*files, f"{dist}/RECORD"])
+    path = directory / f"{name}-{version}-py3-none-any.whl"
+    with zipfile.ZipFile(path, "w") as zf:
+        for p, text in files.items():
+            zf.writestr(p, text)
+    return path
+
+
+def test_rollback_restores_an_environment_that_was_already_inconsistent(tmp_path):
+    # Mirrors Dynamo 1.6.x: the image ships opentelemetry-exporter-otlp-common
+    # 0.66b0 (needs sdk>=1.45) next to opentelemetry-sdk 1.40.0. A resolver
+    # cannot reproduce that state, so a resolving rollback fails.
+    wheels = tmp_path / "wheels"
+    wheels.mkdir()
+    make_wheel(wheels, "dvs_common", "1.0", ["dvs_sdk>=2"])
+    make_wheel(wheels, "dvs_common", "2.0", ["dvs_sdk>=2"])
+    make_wheel(wheels, "dvs_sdk", "1.0")
+    make_wheel(wheels, "dvs_sdk", "2.0")
+    subprocess.run([sys.executable, "-m", "venv", str(tmp_path / "env")], check=True)
+    python = str(tmp_path / "env" / "bin" / "python")
+    install = [python, "-m", "pip", "install", "-q", "--no-index", "--find-links", str(wheels)]
+    subprocess.run([*install, "--no-deps", "dvs_common==1.0", "dvs_sdk==1.0"], check=True)
+    before = inspect_env(python)
+
+    subprocess.run([*install, "dvs_common==2.0", "dvs_sdk==2.0"], check=True)  # the upgrade being undone
+    changes = version_changes(before, inspect_env(python))
+    assert set(changes) == {"dvs-common", "dvs-sdk"}
+
+    tools = {"install": install, "uninstall": [python, "-m", "pip", "uninstall", "-y"]}
+    rollback(tools, python, before, changes)
+    assert version_changes(before, inspect_env(python)) == {}

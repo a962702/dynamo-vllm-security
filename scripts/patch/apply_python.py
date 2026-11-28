@@ -210,7 +210,11 @@ def rollback(tools: dict[str, list[str]], python: str, before: dict[str, dict],
     restore = [f"{n}=={old}" for n, (old, _) in changes.items() if old]
     added = [n for n, (old, _) in changes.items() if not old]
     if restore:
-        with_pins(tools["install"], before, restore)
+        # Put back the exact recorded versions without resolving: the image may
+        # ship a set that already violates its own requirements (Dynamo 1.6.x:
+        # otlp-common 0.66b0 with opentelemetry-sdk 1.40.0), which no resolver
+        # will reproduce. Every changed package is listed, so nothing is missed.
+        run([*tools["install"], "--no-deps", *restore])
     if added:
         run([*tools["uninstall"], *added])
     left = version_changes(before, inspect_env(python))
