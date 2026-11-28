@@ -1,0 +1,73 @@
+# Dynamo vLLM Image Security Scanner
+
+Automated daily security scanning and patching of the official
+[NVIDIA Dynamo](https://github.com/ai-dynamo/dynamo) vLLM runtime image,
+[`nvcr.io/nvidia/ai-dynamo/vllm-runtime`](https://catalog.ngc.nvidia.com/orgs/nvidia/teams/ai-dynamo/containers/vllm-runtime).
+Each day this pipeline:
+
+1. Finds the 10 newest stable Dynamo releases (GitHub releases of
+   `ai-dynamo/dynamo` tagged `vX.Y.Z`, ordered by version, not publish date)
+   and keeps those whose `X.Y.Z` tag is published on NGC. Only the amd64
+   image is scanned; `-efa` variants and model early-access builds
+   (`1.7.0-kimi-...-dev.1`) are left out.
+2. Scans each image with [Trivy](https://github.com/aquasecurity/trivy) —
+   OS packages and Python packages — and records the bundled vLLM version.
+3. Patches the image in two layers and rescans the result:
+   - OS: `apt-get upgrade`.
+   - Python (`scripts/gen_patch.py` → `scripts/patch/apply_python.py`): each
+     package Trivy reports with a fixed version is upgraded to the smallest
+     fixed version, one package at a time, with every other installed package
+     pinned to its current version. The Dynamo stack is never moved:
+     `ai-dynamo`, `ai-dynamo-runtime`, `nixl*`, `vllm`, `vllm-omni`, `torch`,
+     `flashinfer-*`, `transformers`, `tokenizers`, `lmcache`, `modelexpress`,
+     `deep-ep`, `gpu-memory-service` and anything not installed from an index.
+     CVEs in vendored copies are fixed through the parent (setuptools →
+     80.10.2; pip is removed because the image manages packages with uv).
+   - If the Python layer fails to build, or the patched image can no longer
+     import `vllm`, `dynamo._core`, `dynamo.runtime`, `dynamo.vllm.main`,
+     `dynamo.frontend.main` or `pkg_resources`, the image without that layer
+     is published instead (`python_upgrade_ok: false`). What was changed is
+     recorded in the image at `/usr/share/dynamo-vllm-security/patch-result.json`.
+   - The image keeps its original user (`dynamo`, UID 1000), entrypoint and
+     working directory.
+4. Publishes the before/after vulnerability counts and pushes patched images to
+   `ghcr.io/<owner>/dynamo-vllm-security/vllm-runtime:<X.Y.Z>-<scan-date>`
+   (scan-date is a UTC `YYYYMMDD` stamp).
+
+The tag starts with the Dynamo version on purpose: the Dynamo Kubernetes
+operator infers the runtime version from the image tag's semver, so
+`1.7.0-20261128` resolves to runtime `1.7.0` and no `runtimeVersionOverride`
+is needed in a DynamoGraphDeployment.
+
+The [dashboard](https://a962702.github.io/dynamo-vllm-security/) shows every
+patched image with a copyable `docker pull` command and the vLLM version it
+bundles, the findings trend per version, the complete per-image report for any
+of the last 7 scanned days, and a prompt you can paste into an LLM to draft an
+impact assessment deck for your security team.
+
+Patched images are best-effort security artifacts, not builds supported by
+NVIDIA — functional correctness is not guaranteed.
+
+## Running locally
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt
+.venv/bin/python -m pytest -q && bash tests/test_scan_sh.sh
+
+# Scan and patch one version without pushing (needs Docker, Trivy and ~80 GB free disk)
+IMAGE_REPO=nvcr.io/nvidia/ai-dynamo/vllm-runtime VERSION=1.7.0 VARIANT=gpu \
+GHCR_OWNER=<owner> OUT_DIR=scan-out SCAN_DATE=$(date -u +%Y%m%d) \
+TAG_SUFFIX=-local SKIP_PUSH=1 ./scripts/scan.sh
+```
+
+The workflow (`.github/workflows/scan.yml`) runs daily at 02:17 UTC and can be
+started by hand with `only_version` to test a single image on a branch; branch
+runs push `-test` tags and never publish the dashboard.
+
+## Latest Scan Summary
+
+<!-- scan-summary:start -->
+
+_No scan has run yet._
+
+<!-- scan-summary:end -->
