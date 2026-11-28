@@ -1,87 +1,96 @@
-"""Discover vLLM release versions and which image variants exist for each."""
+"""Discover the newest Dynamo releases whose vLLM runtime image is on NGC."""
 from __future__ import annotations
-
-import re
-import time
-
-
-def filter_releases(releases: list[dict], max_versions: int) -> list[str]:
-    stable = [r for r in releases if not r.get("prerelease", False)]
-    stable_sorted = sorted(stable, key=lambda r: r["published_at"], reverse=True)
-    return [r["tag_name"] for r in stable_sorted[:max_versions]]
-
-
-VARIANT_REPOS: dict[str, str] = {
-    "gpu": "vllm/vllm-openai",
-    "cpu": "vllm/vllm-openai-cpu",
-    "rocm": "vllm/vllm-openai-rocm",
-}
-
-NIGHTLY_VERSION = "nightly"
-
-VERSION_TAG_RE = re.compile(r"v\d+\.\d+\.\d+(\.post\d+)?")
-
-
-def variant_tag_exists(repo: str, tag: str, get_status_fn, attempts: int = 3) -> bool:
-    """Return whether `repo:tag` is published on Docker Hub.
-
-    Only a 404 counts as "this variant isn't published for this version" (the
-    expected, silently-dropped case). Any other status -- notably 429 rate
-    limits and 5xx errors -- is transient and retried with exponential backoff,
-    then raised, so a rate limit can never masquerade as a missing tag and
-    silently shrink the scan matrix.
-    """
-    last_exc: Exception | None = None
-    for attempt in range(attempts):
-        try:
-            status = get_status_fn(f"https://hub.docker.com/v2/repositories/{repo}/tags/{tag}/")
-            if status == 200:
-                return True
-            if status == 404:
-                return False
-            last_exc = RuntimeError(f"unexpected status {status} checking tag {repo}:{tag}")
-        except Exception as exc:  # noqa: BLE001 - deliberately broad, retried below
-            last_exc = exc
-        if attempt < attempts - 1:
-            time.sleep(2 ** attempt)
-    raise RuntimeError(f"failed checking tag {repo}:{tag} after {attempts} attempts") from last_exc
-
-
-def build_matrix(versions: list[str], tag_exists_map: dict[str, dict[str, bool]]) -> list[dict]:
-    matrix = []
-    for version in versions:
-        variants_for_version = tag_exists_map.get(version, {})
-        for variant, repo in VARIANT_REPOS.items():
-            if variants_for_version.get(variant):
-                matrix.append(
-                    {"version": version, "variant": variant, "image": f"{repo}:{version}", "image_repo": repo}
-                )
-    return matrix
-
 
 import argparse
 import json
 import os
+import re
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 
+IMAGE_REPO = "nvcr.io/nvidia/ai-dynamo/vllm-runtime"
+VARIANT = "gpu"
+
+NGC_REPOSITORY = "nvidia/ai-dynamo/vllm-runtime"
+NGC_TOKEN_URL = f"https://nvcr.io/proxy_auth?scope=repository:{NGC_REPOSITORY}:pull"
+NGC_MANIFEST_URL = f"https://nvcr.io/v2/{NGC_REPOSITORY}/manifests/{{tag}}"
+MANIFEST_ACCEPT = ",".join([
+    "application/vnd.oci.image.index.v1+json",
+    "application/vnd.docker.distribution.manifest.list.v2+json",
+    "application/vnd.oci.image.manifest.v1+json",
+    "application/vnd.docker.distribution.manifest.v2+json",
+])
+RELEASES_URL = "https://api.github.com/repos/ai-dynamo/dynamo/releases?per_page=100"
+
+# Plain X.Y.Z only: model early-access builds (v1.7.0-kimi-...-dev.1) are excluded.
+STABLE_TAG_RE = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
+
+
+def filter_releases(releases: list[dict], max_versions: int) -> list[str]:
+    """Newest stable versions by semver (not publish date: a patch for an
+    older minor can be published after a newer minor), without the v prefix."""
+    found: dict[tuple[int, int, int], str] = {}
+    for release in releases:
+        if release.get("prerelease") or release.get("draft"):
+            continue
+        match = STABLE_TAG_RE.fullmatch(release.get("tag_name", ""))
+        if match:
+            key = tuple(int(part) for part in match.groups())
+            found[key] = ".".join(match.groups())
+    return [found[key] for key in sorted(found, reverse=True)[:max_versions]]
+
+
+def ngc_tag_exists(tag: str, get_status_fn, attempts: int = 3) -> bool:
+    """Whether the NGC image tag exists. Only a 404 means "not published";
+    anything else (401 token trouble, 429, 5xx, network errors) is retried and
+    then raised, so a transient failure can never silently shrink the matrix."""
+    url = NGC_MANIFEST_URL.format(tag=tag)
+    last_exc: Exception | None = None
+    for attempt in range(attempts):
+        try:
+            status = get_status_fn(url)
+            if status == 200:
+                return True
+            if status == 404:
+                return False
+            last_exc = RuntimeError(f"unexpected status {status} checking {IMAGE_REPO}:{tag}")
+        except Exception as exc:  # noqa: BLE001 - deliberately broad, retried below
+            last_exc = exc
+        if attempt < attempts - 1:
+            time.sleep(2 ** attempt)
+    raise RuntimeError(f"failed checking {IMAGE_REPO}:{tag} after {attempts} attempts") from last_exc
+
+
+def build_matrix(versions: list[str]) -> list[dict]:
+    return [
+        {"version": v, "variant": VARIANT, "image": f"{IMAGE_REPO}:{v}", "image_repo": IMAGE_REPO}
+        for v in versions
+    ]
+
 
 def fetch_releases(token: str) -> list[dict]:
-    request = urllib.request.Request(
-        "https://api.github.com/repos/vllm-project/vllm/releases?per_page=30",
-        headers={
-            "Authorization": f"Bearer {token}",
-            "Accept": "application/vnd.github+json",
-        },
-    )
-    with urllib.request.urlopen(request) as response:
+    headers = {"Accept": "application/vnd.github+json"}
+    if token:
+        headers["Authorization"] = f"Bearer {token}"
+    with urllib.request.urlopen(urllib.request.Request(RELEASES_URL, headers=headers)) as response:
         return json.load(response)
 
 
+def ngc_token() -> str:
+    with urllib.request.urlopen(NGC_TOKEN_URL) as response:
+        return json.load(response)["token"]
+
+
 def http_get_status(url: str) -> int:
+    """HEAD the manifest with an anonymous NGC pull token."""
+    request = urllib.request.Request(url, method="HEAD", headers={
+        "Authorization": f"Bearer {ngc_token()}",
+        "Accept": MANIFEST_ACCEPT,
+    })
     try:
-        with urllib.request.urlopen(url) as response:
+        with urllib.request.urlopen(request) as response:
             return response.status
     except urllib.error.HTTPError as exc:
         return exc.code
@@ -93,43 +102,16 @@ def run(
     fetch_releases_fn=fetch_releases,
     http_get_status_fn=http_get_status,
     token: str = "",
-    include_nightly: bool = True,
     only_version: str = "",
-    only_variant: str = "",
 ) -> list[dict]:
-    releases = fetch_releases_fn(token)
-    versions = filter_releases(releases, max_versions)
-    release_names = {r["tag_name"]: r.get("name") for r in releases}
-    if include_nightly:
-        versions = [NIGHTLY_VERSION] + versions
-
-    def check_variants(tag: str) -> dict[str, bool]:
-        return {
-            variant: variant_tag_exists(repo, tag, http_get_status_fn)
-            for variant, repo in VARIANT_REPOS.items()
-        }
-
-    tag_exists_map: dict[str, dict[str, bool]] = {}
-    resolved_versions: list[str] = []
+    versions = filter_releases(fetch_releases_fn(token), max_versions)
+    published = []
     for version in versions:
-        variants = check_variants(version)
-        if not any(variants.values()):
-            # Upstream has published a Release on the wrong tag (v0.33.0 was
-            # attached to v0.33.0rc3, same commit) while the images are pushed
-            # under the release name. Retry with the name if it is a plain
-            # version tag, so the newest release isn't silently dropped.
-            name = (release_names.get(version) or "").strip()
-            if name != version and VERSION_TAG_RE.fullmatch(name) and name not in versions:
-                name_variants = check_variants(name)
-                if any(name_variants.values()):
-                    print(f"::warning::release tag {version} has no images; using release name {name}")
-                    version, variants = name, name_variants
-        if not any(variants.values()):
-            print(f"::warning::no published image variant found for {version}; skipping")
-        tag_exists_map[version] = variants
-        resolved_versions.append(version)
-    matrix = [m for m in build_matrix(resolved_versions, tag_exists_map)
-              if only_version in ("", m["version"]) and only_variant in ("", m["variant"])]
+        if ngc_tag_exists(version, http_get_status_fn):
+            published.append(version)
+        else:
+            print(f"::warning::no NGC image {IMAGE_REPO}:{version}; skipping")
+    matrix = [m for m in build_matrix(published) if only_version in ("", m["version"])]
 
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -140,29 +122,19 @@ def run(
     if github_output:
         with open(github_output, "a", encoding="utf-8") as fh:
             fh.write(f"matrix={json.dumps({'include': matrix})}\n")
-
     return matrix
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Discover vLLM versions and image variants")
+    parser = argparse.ArgumentParser(description="Discover Dynamo vLLM runtime images to scan")
     parser.add_argument("--max-versions", type=int, default=10)
     parser.add_argument("--out-dir", type=Path, required=True)
     parser.add_argument("--token", default=os.environ.get("GITHUB_TOKEN", ""))
-    parser.add_argument("--include-nightly", action=argparse.BooleanOptionalAction, default=True)
-    parser.add_argument("--only-version", default="", help="keep only this version")
-    parser.add_argument("--only-variant", default="", help="keep only this variant (gpu, cpu, rocm)")
+    parser.add_argument("--only-version", default="", help="keep only this version, e.g. 1.7.0")
     args = parser.parse_args()
-
-    matrix = run(
-        max_versions=args.max_versions,
-        out_dir=args.out_dir,
-        token=args.token,
-        include_nightly=args.include_nightly,
-        only_version=args.only_version,
-        only_variant=args.only_variant,
-    )
-    print(f"discovered {len(matrix)} (version, variant) combos")
+    matrix = run(max_versions=args.max_versions, out_dir=args.out_dir, token=args.token,
+                 only_version=args.only_version)
+    print(f"discovered {len(matrix)} versions")
 
 
 if __name__ == "__main__":

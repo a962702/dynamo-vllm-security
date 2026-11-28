@@ -1,380 +1,124 @@
+import json
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
-
-from discover import filter_releases
-
-
-def test_filter_releases_excludes_prerelease_and_sorts_newest_first():
-    releases = [
-        {"tag_name": "v0.27.0", "prerelease": False, "published_at": "2026-08-10T21:18:11Z"},
-        {"tag_name": "v0.28.0-rc1", "prerelease": True, "published_at": "2026-08-20T00:00:00Z"},
-        {"tag_name": "v0.28.0", "prerelease": False, "published_at": "2026-08-26T09:46:30Z"},
-        {"tag_name": "v0.26.0", "prerelease": False, "published_at": "2026-07-27T01:06:58Z"},
-    ]
-
-    result = filter_releases(releases, max_versions=10)
-
-    assert result == ["v0.28.0", "v0.27.0", "v0.26.0"]
-
-
-def test_filter_releases_truncates_to_max_versions():
-    releases = [
-        {"tag_name": f"v0.{i}.0", "prerelease": False, "published_at": f"2026-01-{i:02d}T00:00:00Z"}
-        for i in range(1, 21)
-    ]
-
-    result = filter_releases(releases, max_versions=10)
-
-    assert len(result) == 10
-    assert result[0] == "v0.20.0"
-    assert result[-1] == "v0.11.0"
-
-
-def test_filter_releases_empty_input_returns_empty():
-    assert filter_releases([], max_versions=10) == []
-
-
 import pytest
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "scripts"))
+
 import discover
-from discover import VARIANT_REPOS, build_matrix, variant_tag_exists
+from discover import IMAGE_REPO, VARIANT, build_matrix, filter_releases, ngc_tag_exists, run
 
 
-@pytest.fixture
-def sleep_calls(monkeypatch):
-    """Replace discover's backoff sleep with a no-op recorder.
-
-    Keeps the retry tests instant while still letting them assert that the
-    exponential backoff actually fired (and with the right delays).
-    """
-    recorded: list[float] = []
-    monkeypatch.setattr(discover.time, "sleep", recorded.append)
-    return recorded
+def rel(tag, published_at="2026-11-01T00:00:00Z", prerelease=False, draft=False):
+    return {"tag_name": tag, "published_at": published_at, "prerelease": prerelease, "draft": draft}
 
 
-def test_variant_repos_mapping():
-    assert VARIANT_REPOS == {
-        "gpu": "vllm/vllm-openai",
-        "cpu": "vllm/vllm-openai-cpu",
-        "rocm": "vllm/vllm-openai-rocm",
-    }
+@pytest.fixture(autouse=True)
+def no_sleep(monkeypatch):
+    monkeypatch.setattr(discover.time, "sleep", lambda _s: None)
 
 
-def test_build_matrix_includes_only_existing_variants():
-    versions = ["v0.28.0", "v0.20.2"]
-    tag_exists_map = {
-        "v0.28.0": {"gpu": True, "cpu": False, "rocm": False},
-        "v0.20.2": {"gpu": True, "cpu": True, "rocm": True},
-    }
-
-    result = build_matrix(versions, tag_exists_map)
-
-    assert {
-        "version": "v0.28.0", "variant": "gpu",
-        "image": "vllm/vllm-openai:v0.28.0", "image_repo": "vllm/vllm-openai",
-    } in result
-    assert not any(e["version"] == "v0.28.0" and e["variant"] == "cpu" for e in result)
-    assert len(result) == 4
+def test_filter_releases_semver_order_and_stable_only():
+    releases = [
+        rel("v1.7.0", "2026-11-24T07:08:34Z"),
+        rel("v1.6.3", "2026-11-26T00:00:00Z"),  # published after 1.7.0
+        rel("v1.7.0-kimi-k3.1-pro-dev.1", "2026-11-27T00:00:00Z"),
+        rel("v1.8.0rc1", "2026-11-27T00:00:00Z", prerelease=True),
+        rel("v1.9.0", "2026-11-27T00:00:00Z", draft=True),
+        rel("v1.6.2", "2026-11-05T22:11:38Z"),
+    ]
+    assert filter_releases(releases, 2) == ["1.7.0", "1.6.3"]
 
 
-def test_build_matrix_drops_version_missing_from_map():
-    result = build_matrix(["v0.99.0"], tag_exists_map={})
-    assert result == []
+def test_filter_releases_numeric_not_lexical():
+    assert filter_releases([rel("v1.9.0"), rel("v1.10.0"), rel("v1.2.1")], 10) == ["1.10.0", "1.9.0", "1.2.1"]
 
 
-def test_variant_tag_exists_true_on_200():
-    result = variant_tag_exists("vllm/vllm-openai", "v0.28.0", get_status_fn=lambda url: 200)
-    assert result is True
+def test_ngc_tag_exists_200_true():
+    assert ngc_tag_exists("1.7.0", lambda _url: 200) is True
 
 
-def test_variant_tag_exists_false_on_404():
-    result = variant_tag_exists("vllm/vllm-openai-cpu", "v0.28.0", get_status_fn=lambda url: 404)
-    assert result is False
+def test_ngc_tag_exists_404_false():
+    calls = []
 
-
-def test_variant_tag_exists_retries_then_succeeds(sleep_calls):
-    calls = {"n": 0}
-
-    def flaky(url):
-        calls["n"] += 1
-        if calls["n"] < 3:
-            raise ConnectionError("boom")
-        return 200
-
-    result = variant_tag_exists("vllm/vllm-openai", "v0.28.0", get_status_fn=flaky, attempts=3)
-
-    assert result is True
-    assert calls["n"] == 3
-
-
-def test_variant_tag_exists_raises_after_exhausting_attempts(sleep_calls):
-    def always_fails(url):
-        raise ConnectionError("boom")
-
-    try:
-        variant_tag_exists("vllm/vllm-openai", "v0.28.0", get_status_fn=always_fails, attempts=3)
-        assert False, "expected RuntimeError"
-    except RuntimeError:
-        pass
-
-
-def test_variant_tag_exists_404_returns_false_without_retrying(sleep_calls):
-    """A genuine 'not published' answer is final -- no retry, no backoff."""
-    calls = {"n": 0}
-
-    def not_found(url):
-        calls["n"] += 1
+    def status(url):
+        calls.append(url)
         return 404
 
-    result = variant_tag_exists("vllm/vllm-openai-rocm", "v0.28.0", get_status_fn=not_found, attempts=3)
-
-    assert result is False
-    assert calls["n"] == 1
-    assert sleep_calls == []
+    assert ngc_tag_exists("1.7.0", status) is False
+    assert len(calls) == 1
+    assert calls[0] == "https://nvcr.io/v2/nvidia/ai-dynamo/vllm-runtime/manifests/1.7.0"
 
 
-def test_variant_tag_exists_rate_limited_raises_instead_of_dropping_variant(sleep_calls):
-    """429 must never be mistaken for 404 -- it retries, then fails loudly."""
-    calls = {"n": 0}
+@pytest.mark.parametrize("code", [401, 429, 500])
+def test_ngc_tag_exists_retries_then_raises_on_401_429_500(code):
+    calls = []
 
-    def rate_limited(url):
-        calls["n"] += 1
-        return 429
+    def status(url):
+        calls.append(url)
+        return code
 
-    with pytest.raises(RuntimeError) as excinfo:
-        variant_tag_exists("vllm/vllm-openai", "v0.28.0", get_status_fn=rate_limited, attempts=3)
-
-    assert "after 3 attempts" in str(excinfo.value)
-    assert "429" in str(excinfo.value.__cause__)
-    assert calls["n"] == 3
-    # Exponential backoff between attempts, and none after the final one.
-    assert sleep_calls == [1, 2]
+    with pytest.raises(RuntimeError):
+        ngc_tag_exists("1.7.0", status, attempts=3)
+    assert len(calls) == 3
 
 
-def test_variant_tag_exists_server_error_then_200_succeeds(sleep_calls):
-    """A transient 5xx is retried, and a later 200 still yields True."""
-    statuses = [500, 200]
-    calls = {"n": 0}
+def test_ngc_tag_exists_retries_exceptions_then_raises():
+    def boom(_url):
+        raise OSError("connection reset")
 
-    def flaky_status(url):
-        calls["n"] += 1
-        return statuses.pop(0)
-
-    result = variant_tag_exists("vllm/vllm-openai", "v0.28.0", get_status_fn=flaky_status, attempts=3)
-
-    assert result is True
-    assert calls["n"] == 2
-    assert sleep_calls == [1]
+    with pytest.raises(RuntimeError):
+        ngc_tag_exists("1.7.0", boom)
 
 
-def test_variant_tag_exists_rate_limited_then_404_returns_false(sleep_calls):
-    """After a transient 429, an authoritative 404 is honoured as 'not published'."""
-    statuses = [429, 404]
-
-    def flaky_status(url):
-        return statuses.pop(0)
-
-    result = variant_tag_exists("vllm/vllm-openai-cpu", "v0.28.0", get_status_fn=flaky_status, attempts=3)
-
-    assert result is False
-    assert sleep_calls == [1]
-
-
-import json
-import os
-
-from discover import run
+def test_build_matrix_shape():
+    assert IMAGE_REPO == "nvcr.io/nvidia/ai-dynamo/vllm-runtime"
+    assert VARIANT == "gpu"
+    assert build_matrix(["1.7.0"]) == [{
+        "version": "1.7.0",
+        "variant": "gpu",
+        "image": "nvcr.io/nvidia/ai-dynamo/vllm-runtime:1.7.0",
+        "image_repo": "nvcr.io/nvidia/ai-dynamo/vllm-runtime",
+    }]
 
 
 def test_run_writes_matrix_and_expected_and_github_output(tmp_path, monkeypatch):
-    releases = [
-        {"tag_name": "v0.28.0", "prerelease": False, "published_at": "2026-08-26T09:46:30Z"},
-        {"tag_name": "v0.20.2", "prerelease": False, "published_at": "2026-05-09T10:28:13Z"},
-    ]
-
-    def fake_fetch_releases(token):
-        return releases
-
-    def fake_http_get_status(url):
-        if "v0.28.0" in url and "vllm-openai-cpu" not in url and "vllm-openai-rocm" not in url:
-            return 200
-        if "v0.20.2" in url:
-            return 200
-        return 404
-
-    out_dir = tmp_path / "out"
-    github_output_path = tmp_path / "github_output.txt"
-    monkeypatch.setenv("GITHUB_OUTPUT", str(github_output_path))
-
+    output = tmp_path / "github_output.txt"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
     matrix = run(
         max_versions=10,
-        out_dir=out_dir,
-        fetch_releases_fn=fake_fetch_releases,
-        http_get_status_fn=fake_http_get_status,
+        out_dir=tmp_path / "out",
+        fetch_releases_fn=lambda _token: [rel("v1.7.0"), rel("v1.6.2")],
+        http_get_status_fn=lambda _url: 200,
     )
-
-    assert {
-        "version": "v0.28.0", "variant": "gpu",
-        "image": "vllm/vllm-openai:v0.28.0", "image_repo": "vllm/vllm-openai",
-    } in matrix
-    assert any(e["version"] == "v0.20.2" and e["variant"] == "cpu" for e in matrix)
-
-    written_matrix = json.loads((out_dir / "matrix.json").read_text())
-    written_expected = json.loads((out_dir / "expected.json").read_text())
-    assert written_matrix == matrix
-    assert written_expected == matrix
-
-    output_line = github_output_path.read_text().strip()
-    assert output_line.startswith("matrix=")
-    payload = json.loads(output_line[len("matrix="):])
-    assert payload == {"include": matrix}
+    assert [m["version"] for m in matrix] == ["1.7.0", "1.6.2"]
+    assert json.loads((tmp_path / "out" / "matrix.json").read_text()) == matrix
+    assert json.loads((tmp_path / "out" / "expected.json").read_text()) == matrix
+    line = output.read_text().strip()
+    assert line.startswith("matrix=")
+    assert json.loads(line[len("matrix="):]) == {"include": matrix}
 
 
-def test_run_without_github_output_env_does_not_raise(tmp_path, monkeypatch):
+def test_run_skips_missing_tag_with_warning(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
-
-    run(
-        max_versions=1,
-        out_dir=tmp_path / "out2",
-        fetch_releases_fn=lambda token: [
-            {"tag_name": "v0.28.0", "prerelease": False, "published_at": "2026-08-26T09:46:30Z"}
-        ],
-        http_get_status_fn=lambda url: 200,
-    )
-
-
-def test_run_includes_nightly_by_default(tmp_path):
-    releases = [
-        {"tag_name": "v0.28.0", "prerelease": False, "published_at": "2026-08-26T09:46:30Z"},
-    ]
-
-    def fake_http_get_status(url):
-        if "nightly" in url and "vllm-openai-cpu" not in url and "vllm-openai-rocm" not in url:
-            return 200
-        if "v0.28.0" in url and "vllm-openai-cpu" not in url and "vllm-openai-rocm" not in url:
-            return 200
-        return 404
-
     matrix = run(
         max_versions=10,
         out_dir=tmp_path / "out",
-        fetch_releases_fn=lambda token: releases,
-        http_get_status_fn=fake_http_get_status,
+        fetch_releases_fn=lambda _token: [rel("v1.7.0"), rel("v1.6.2")],
+        http_get_status_fn=lambda url: 404 if url.endswith("/1.7.0") else 200,
     )
-
-    assert {
-        "version": "nightly", "variant": "gpu",
-        "image": "vllm/vllm-openai:nightly", "image_repo": "vllm/vllm-openai",
-    } in matrix
-    assert not any(e["version"] == "nightly" and e["variant"] == "cpu" for e in matrix)
-
-
-def test_run_excludes_nightly_when_disabled(tmp_path):
-    releases = [
-        {"tag_name": "v0.28.0", "prerelease": False, "published_at": "2026-08-26T09:46:30Z"},
-    ]
-
-    matrix = run(
-        max_versions=10,
-        out_dir=tmp_path / "out",
-        fetch_releases_fn=lambda token: releases,
-        http_get_status_fn=lambda url: 200,
-        include_nightly=False,
-    )
-
-    assert not any(e["version"] == "nightly" for e in matrix)
-
-
-def _status_for(published: set[str]):
-    """Fake Docker Hub: 200 for `repo:tag` pairs in `published`, else 404."""
-    def get_status(url):
-        repo_tag = url.removeprefix("https://hub.docker.com/v2/repositories/").removesuffix("/")
-        repo, _, tag = repo_tag.partition("/tags/")
-        return 200 if f"{repo}:{tag}" in published else 404
-    return get_status
-
-
-def test_run_falls_back_to_release_name_when_tag_has_no_images(tmp_path, capsys):
-    # Upstream published the v0.33.0 Release on the v0.33.0rc3 tag (same commit);
-    # Docker images exist only as :v0.33.0.
-    releases = [
-        {"tag_name": "v0.33.0rc3", "name": "v0.33.0", "prerelease": False,
-         "published_at": "2026-11-02T10:10:05Z"},
-        {"tag_name": "v0.32.0", "name": "v0.32.0", "prerelease": False,
-         "published_at": "2026-10-18T06:50:48Z"},
-    ]
-    published = {f"{repo}:{tag}" for repo in VARIANT_REPOS.values() for tag in ("v0.33.0", "v0.32.0")}
-
-    matrix = run(
-        max_versions=10,
-        out_dir=tmp_path / "out",
-        fetch_releases_fn=lambda token: releases,
-        http_get_status_fn=_status_for(published),
-        include_nightly=False,
-    )
-
-    assert sorted({e["version"] for e in matrix}) == ["v0.32.0", "v0.33.0"]
-    assert {
-        "version": "v0.33.0", "variant": "gpu",
-        "image": "vllm/vllm-openai:v0.33.0", "image_repo": "vllm/vllm-openai",
-    } in matrix
-    assert "v0.33.0rc3" in capsys.readouterr().out
-
-
-def test_run_does_not_fall_back_to_non_version_release_name(tmp_path):
-    releases = [
-        {"tag_name": "v0.33.0rc3", "name": "Big release!", "prerelease": False,
-         "published_at": "2026-11-02T10:10:05Z"},
-    ]
-    seen_urls: list[str] = []
-
-    def get_status(url):
-        seen_urls.append(url)
-        return 404
-
-    matrix = run(
-        max_versions=10,
-        out_dir=tmp_path / "out",
-        fetch_releases_fn=lambda token: releases,
-        http_get_status_fn=get_status,
-        include_nightly=False,
-    )
-
-    assert matrix == []
-    assert not any("Big" in url for url in seen_urls)
-
-
-def test_run_warns_when_release_has_no_published_images(tmp_path, capsys):
-    releases = [
-        {"tag_name": "v0.32.0", "name": "v0.32.0", "prerelease": False,
-         "published_at": "2026-10-18T06:50:48Z"},
-    ]
-
-    matrix = run(
-        max_versions=10,
-        out_dir=tmp_path / "out",
-        fetch_releases_fn=lambda token: releases,
-        http_get_status_fn=lambda url: 404,
-        include_nightly=False,
-    )
-
-    assert matrix == []
+    assert [m["version"] for m in matrix] == ["1.6.2"]
     assert "::warning::" in capsys.readouterr().out
 
 
-def test_run_only_version_and_variant_filter_the_matrix(tmp_path, monkeypatch):
+def test_run_only_version_filters(tmp_path, monkeypatch):
     monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
     matrix = run(
-        max_versions=2,
+        max_versions=10,
         out_dir=tmp_path / "out",
-        fetch_releases_fn=lambda token: [
-            {"tag_name": t, "prerelease": False, "published_at": "2026-08-26T09:46:30Z"}
-            for t in ("v0.29.0", "v0.28.0")
-        ],
-        http_get_status_fn=lambda url: 200,
-        only_version="v0.29.0",
-        only_variant="rocm",
+        fetch_releases_fn=lambda _token: [rel("v1.7.0"), rel("v1.6.2")],
+        http_get_status_fn=lambda _url: 200,
+        only_version="1.6.2",
     )
-    assert [(m["version"], m["variant"]) for m in matrix] == [("v0.29.0", "rocm")]
+    assert [m["version"] for m in matrix] == ["1.6.2"]
