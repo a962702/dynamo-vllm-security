@@ -70,7 +70,7 @@ runs push `-test` tags and never publish the dashboard.
 
 <!-- scan-summary:start -->
 
-_Last scanned: 2026-11-28T15:04:46Z_ · [Full dashboard](https://a962702.github.io/dynamo-vllm-security/)
+_Last scanned: 2026-11-28T16:22:56Z_ · [Full dashboard](https://a962702.github.io/dynamo-vllm-security/)
 
 | Dynamo | vLLM | Before (C/H/M/L/U) | After (C/H/M/L/U) | Status | Patched Image |
 |---|---|---|---|---|---|
