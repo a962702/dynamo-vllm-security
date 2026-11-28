@@ -22,8 +22,100 @@
   --sev-unknown: #b8bcc2;
   --radius-card: 10px;
   --radius-ctl: 6px;
+  --ink-soft: #3a3a3a;
+  --on-green: #10240a;
+  --green-hover: #6aa600;
+  --hatch-a: #f1f1f1;
+  --hatch-b: #e6e6e6;
+  --code-bg: #f4f4f4;
+  --row-hover: #fafcf5;
+  --strike: #b5b5b5;
+  --tint-bg: #fafcf5;
+  --tint-line: #dcebc0;
+  --neutral-bg: #eeeeee;
+  --neutral-ink: #3a3a3a;
+  --sev-high-badge: #b8501a;
+  --sev-medium-bg: #fbe9b5;
+  --sev-medium-ink: #5a4300;
+  --sev-low-bg: #e6eaee;
+  --sev-low-ink: #39434e;
+  --chart-grid: rgba(0, 0, 0, 0.1);
+  color-scheme: light;
   --font: "Barlow", system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+}
+
+/* Dark theme, as on NGC: follows the system unless the visitor picks one
+   (data-theme on <html>, set before first paint). Green text and washes get
+   lighter steps so they keep contrast on dark surfaces. */
+:root[data-theme="dark"] {
+  --page: #181818;
+  --surface: #222222;
+  --line: #3b3b3b;
+  --line-soft: #2f2f2f;
+  --ink: #ececec;
+  --muted: #a9a9a9;
+  --green-ink: #9bd43a;
+  --green-wash: rgba(118, 185, 0, 0.16);
+  --warn-ink: #f2b45c;
+  --warn-wash: rgba(242, 180, 92, 0.14);
+  --bad-ink: #ff8b85;
+  --bad-wash: rgba(255, 107, 99, 0.15);
+  --sev-low: #8e9caa;
+  --sev-unknown: #6f7378;
+  --ink-soft: #cfcfcf;
+  --hatch-a: #2a2a2a;
+  --hatch-b: #333333;
+  --code-bg: #1b1b1b;
+  --row-hover: rgba(118, 185, 0, 0.07);
+  --strike: #6a6a6a;
+  --tint-bg: rgba(118, 185, 0, 0.07);
+  --tint-line: rgba(118, 185, 0, 0.32);
+  --neutral-bg: #333333;
+  --neutral-ink: #d6d6d6;
+  --sev-high-badge: #c45a1f;
+  --sev-medium-bg: #4a3b0c;
+  --sev-medium-ink: #f5d77a;
+  --sev-low-bg: #2e3640;
+  --sev-low-ink: #c9d3dd;
+  --chart-grid: rgba(255, 255, 255, 0.12);
+  color-scheme: dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --page: #181818;
+    --surface: #222222;
+    --line: #3b3b3b;
+    --line-soft: #2f2f2f;
+    --ink: #ececec;
+    --muted: #a9a9a9;
+    --green-ink: #9bd43a;
+    --green-wash: rgba(118, 185, 0, 0.16);
+    --warn-ink: #f2b45c;
+    --warn-wash: rgba(242, 180, 92, 0.14);
+    --bad-ink: #ff8b85;
+    --bad-wash: rgba(255, 107, 99, 0.15);
+    --sev-low: #8e9caa;
+    --sev-unknown: #6f7378;
+    --ink-soft: #cfcfcf;
+    --hatch-a: #2a2a2a;
+    --hatch-b: #333333;
+    --code-bg: #1b1b1b;
+    --row-hover: rgba(118, 185, 0, 0.07);
+    --strike: #6a6a6a;
+    --tint-bg: rgba(118, 185, 0, 0.07);
+    --tint-line: rgba(118, 185, 0, 0.32);
+    --neutral-bg: #333333;
+    --neutral-ink: #d6d6d6;
+    --sev-high-badge: #c45a1f;
+    --sev-medium-bg: #4a3b0c;
+    --sev-medium-ink: #f5d77a;
+    --sev-low-bg: #2e3640;
+    --sev-low-ink: #c9d3dd;
+    --chart-grid: rgba(255, 255, 255, 0.12);
+    color-scheme: dark;
+  }
 }
 
 * { box-sizing: border-box; }
@@ -86,6 +178,19 @@ a:hover { text-decoration-thickness: 2px; }
 .topnav a { color: var(--muted); text-decoration: none; font-weight: 500; }
 .topnav a:hover { color: var(--ink); text-decoration: underline; }
 
+.theme-toggle {
+  margin-left: 16px;
+  font: 500 14px/1 var(--font);
+  color: var(--ink);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-ctl);
+  padding: 8px 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.theme-toggle:hover { border-color: var(--nv-green); }
+
 .last-run {
   margin: 0 0 0 auto;
   color: var(--muted);
@@ -135,7 +240,7 @@ h3 { font-size: 17px; font-weight: 600; margin: 28px 0 10px; }
 .hero-lead {
   margin: 12px 0 0;
   max-width: 76ch;
-  color: #3a3a3a;
+  color: var(--ink-soft);
 }
 
 /* ---------- controls ---------- */
@@ -155,10 +260,10 @@ h3 { font-size: 17px; font-weight: 600; margin: 28px 0 10px; }
 .btn-outline:hover:not(:disabled) { background: var(--green-wash); }
 .btn-solid {
   background: var(--nv-green);
-  color: #10240a;
+  color: var(--on-green);
   border: 1px solid var(--nv-green);
 }
-.btn-solid:hover { background: #6aa600; }
+.btn-solid:hover { background: var(--green-hover); border-color: var(--green-hover); }
 .btn:disabled { border-color: var(--line); color: var(--muted); cursor: not-allowed; }
 .btn.is-copied { background: var(--green-wash); color: var(--green-ink); }
 .btn-small { font-size: 13px; padding: 6px 10px; }
@@ -269,7 +374,7 @@ h2 .pill { margin-left: 10px; font-size: 14px; }
 .strip-bar {
   display: flex;
   height: 30px;
-  background: repeating-linear-gradient(135deg, #f1f1f1 0 6px, #e6e6e6 6px 7px);
+  background: repeating-linear-gradient(135deg, var(--hatch-a) 0 6px, var(--hatch-b) 6px 7px);
   border-radius: 4px;
   overflow: hidden;
 }
@@ -321,7 +426,7 @@ h2 .pill { margin-left: 10px; font-size: 14px; }
   align-items: center;
   gap: 12px;
   padding: 12px 14px;
-  background: #f4f4f4;
+  background: var(--code-bg);
   border: 1px solid var(--line-soft);
   border-radius: var(--radius-ctl);
 }
@@ -352,9 +457,9 @@ h2 .pill { margin-left: 10px; font-size: 14px; }
 }
 .tags-table tbody th { font-weight: 700; }
 .tags-table tbody tr { cursor: pointer; }
-.tags-table tbody tr:hover { background: #fafcf5; }
+.tags-table tbody tr:hover { background: var(--row-hover); }
 .tags-table td code { font-size: 13px; margin-right: 8px; }
-.was { color: var(--muted); text-decoration: line-through; text-decoration-color: #b5b5b5; }
+.was { color: var(--muted); text-decoration: line-through; text-decoration-color: var(--strike); }
 .now { font-weight: 700; margin-left: 4px; }
 
 /* ---------- trend ---------- */
@@ -368,8 +473,8 @@ h2 .pill { margin-left: 10px; font-size: 14px; }
 .prompt-block {
   margin: 8px 0 28px;
   padding: 20px 24px;
-  background: #fafcf5;
-  border: 1px solid #dcebc0;
+  background: var(--tint-bg);
+  border: 1px solid var(--tint-line);
   border-radius: var(--radius-card);
 }
 .prompt-block h3 { margin-top: 0; }
@@ -393,10 +498,10 @@ h2 .pill { margin-left: 10px; font-size: 14px; }
   color: #fff;
 }
 .sev-critical { background: var(--sev-critical); }
-.sev-high { background: #b8501a; }
-.sev-medium { background: #fbe9b5; color: #5a4300; }
-.sev-low { background: #e6eaee; color: #39434e; }
-.sev-unknown { background: #eeeeee; color: #444; }
+.sev-high { background: var(--sev-high-badge); }
+.sev-medium { background: var(--sev-medium-bg); color: var(--sev-medium-ink); }
+.sev-low { background: var(--sev-low-bg); color: var(--sev-low-ink); }
+.sev-unknown { background: var(--neutral-bg); color: var(--neutral-ink); }
 
 .stamp {
   font-weight: 600;
@@ -405,7 +510,7 @@ h2 .pill { margin-left: 10px; font-size: 14px; }
   border-radius: 999px;
 }
 .stamp-resolved { background: var(--green-wash); color: var(--green-ink); }
-.stamp-remaining { background: #eeeeee; color: #3a3a3a; }
+.stamp-remaining { background: var(--neutral-bg); color: var(--neutral-ink); }
 .stamp-new { background: var(--bad-wash); color: var(--bad-ink); }
 
 .report-toolbar, .report-footer {
@@ -415,7 +520,20 @@ h2 .pill { margin-left: 10px; font-size: 14px; }
   gap: 12px;
   margin: 8px 0;
 }
-table.dataTable { font-size: 14px; }
+table.dataTable { font-size: 14px; color: var(--ink); }
+table.dataTable tbody tr { background-color: transparent; }
+table.dataTable.display tbody tr.odd > * { box-shadow: inset 0 0 0 9999px var(--line-soft); }
+table.dataTable.display tbody tr > .sorting_1 { box-shadow: inset 0 0 0 9999px var(--line-soft); }
+table.dataTable thead th, table.dataTable thead td { border-bottom-color: var(--line); }
+table.dataTable.no-footer { border-bottom-color: var(--line); }
+table.dataTable.display tbody td { border-top-color: var(--line-soft); }
+.dataTables_wrapper .dataTables_length, .dataTables_wrapper .dataTables_filter,
+.dataTables_wrapper .dataTables_info, .dataTables_wrapper .dataTables_paginate,
+.dataTables_wrapper .dataTables_paginate .paginate_button { color: var(--ink) !important; }
+.dataTables_wrapper .dataTables_filter input, .dataTables_wrapper .dataTables_length select {
+  color: var(--ink); background: var(--surface); border: 1px solid var(--line);
+}
+.dataTables_wrapper .dataTables_paginate .paginate_button.disabled { color: var(--muted) !important; }
 table.dataTable thead th { font-weight: 600; color: var(--muted); }
 table.dataTable td:nth-child(2) { font-family: var(--mono); font-size: 13px; white-space: nowrap; }
 .dataTables_wrapper .dataTables_paginate .paginate_button.current {

@@ -561,6 +561,50 @@ function renderTagsTable(entries) {
     </tbody>`;
 }
 
+// ---------- theme ----------
+
+// "system" follows prefers-color-scheme; "light"/"dark" are saved choices.
+const THEMES = ["system", "light", "dark"];
+let chartRedraw = null;
+
+function currentTheme() {
+  return document.documentElement.dataset.theme ?? "system";
+}
+
+function applyTheme(theme) {
+  if (theme === "system") delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = theme;
+  try {
+    if (theme === "system") localStorage.removeItem("theme");
+    else localStorage.setItem("theme", theme);
+  } catch {
+    // storage unavailable (private mode); the choice lasts for this page only
+  }
+  const button = document.getElementById("theme-toggle");
+  button.textContent = `Theme: ${theme}`;
+  button.title = "Switch between system, light and dark";
+  chartRedraw?.();
+}
+
+function wireTheme() {
+  const button = document.getElementById("theme-toggle");
+  button.addEventListener("click", () => {
+    const next = THEMES[(THEMES.indexOf(currentTheme()) + 1) % THEMES.length];
+    applyTheme(next);
+  });
+  // A system switch matters only while following the system.
+  window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => {
+    if (currentTheme() === "system") chartRedraw?.();
+  });
+  applyTheme(currentTheme());
+}
+
+// Chart.js draws on canvas, so it reads the theme's colors explicitly.
+function chartColors() {
+  const css = getComputedStyle(document.documentElement);
+  return { text: css.getPropertyValue("--muted").trim(), grid: css.getPropertyValue("--chart-grid").trim() };
+}
+
 // ---------- trend ----------
 
 let trendChart = null;
@@ -580,7 +624,10 @@ function renderTrendChart(history, version, phase) {
     spanGaps: false,
   }));
   if (trendChart) trendChart.destroy();
+  const colors = chartColors();
   Chart.defaults.font.family = "Barlow, system-ui, sans-serif";
+  Chart.defaults.color = colors.text;
+  Chart.defaults.borderColor = colors.grid;
   trendChart = new Chart(document.getElementById("trend-chart"), {
     type: "line",
     data: { labels: rows.map((row) => row.date), datasets },
@@ -604,6 +651,7 @@ function wireTrend(history, versions) {
   };
   versionSelect.addEventListener("change", redraw);
   typeSelect.addEventListener("change", redraw);
+  chartRedraw = () => { if (trendChart) redraw(); };
   return redraw;
 }
 
@@ -726,6 +774,7 @@ function showVersion(entries, version) {
 }
 
 async function main() {
+  wireTheme();
   const summary = (await loadJson("results/latest/summary.json"))
     .slice().sort((a, b) => compareVersions(b.version, a.version));
   latestSummary = summary;
