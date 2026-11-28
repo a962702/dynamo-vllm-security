@@ -23,6 +23,19 @@ MANIFEST_ACCEPT = ",".join([
     "application/vnd.docker.distribution.manifest.v2+json",
 ])
 RELEASES_URL = "https://api.github.com/repos/ai-dynamo/dynamo/releases?per_page=100"
+DYNAMO_MAIN_URL = "https://api.github.com/repos/ai-dynamo/dynamo/commits/main"
+CONTEXT_YAML_URL = "https://raw.githubusercontent.com/ai-dynamo/dynamo/{tag}/container/context.yaml"
+VLLM_RELEASES_URL = "https://api.github.com/repos/vllm-project/vllm/releases?per_page=100"
+VLLM_IMAGE = "vllm/vllm-openai"
+HUB_TAG_URL = f"https://hub.docker.com/v2/repositories/{VLLM_IMAGE}/tags/{{tag}}"
+HUB_NIGHTLY_URL = (f"https://hub.docker.com/v2/repositories/{VLLM_IMAGE}/tags"
+                   "?page_size=100&ordering=last_updated&name=nightly-")
+
+# Source builds: Dynamo main against vLLM versions no Dynamo release supports yet.
+SOURCE_IMAGE_REPO = "dynamo-vllm-security-build/vllm-runtime-main"
+SOURCE_IMAGE_NAME = "vllm-runtime-main"
+MAX_SOURCE_BUILDS = 3
+NIGHTLY_TAG_RE = re.compile(r"nightly-([0-9a-f]{40})")
 
 # Plain X.Y.Z only: model early-access builds (v1.7.0-kimi-...-dev.1) are excluded.
 STABLE_TAG_RE = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
@@ -65,9 +78,85 @@ def ngc_tag_exists(tag: str, get_status_fn, attempts: int = 3) -> bool:
 
 def build_matrix(versions: list[str]) -> list[dict]:
     return [
-        {"version": v, "variant": VARIANT, "image": f"{IMAGE_REPO}:{v}", "image_repo": IMAGE_REPO}
+        {"version": v, "variant": VARIANT, "image": f"{IMAGE_REPO}:{v}", "image_repo": IMAGE_REPO,
+         "kind": "official"}
         for v in versions
     ]
+
+
+def _semver(tag: str) -> tuple[int, int, int] | None:
+    match = re.match(r"v?(\d+)\.(\d+)\.(\d+)", tag)
+    return tuple(int(part) for part in match.groups()) if match else None
+
+
+def release_vllm_pin(context_yaml: str) -> str:
+    """The vLLM version a Dynamo release ships: the highest vllm/vllm-openai
+    runtime_image_tag in its container/context.yaml (suffixes like -ubuntu2404
+    dropped). Only the top-level vllm section counts."""
+    import yaml
+
+    found: list[tuple[int, int, int]] = []
+
+    def walk(node):
+        if isinstance(node, dict):
+            if node.get("runtime_image") == VLLM_IMAGE:
+                key = _semver(str(node.get("runtime_image_tag", "")))
+                if key:
+                    found.append(key)
+            for value in node.values():
+                walk(value)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value)
+
+    walk((yaml.safe_load(context_yaml) or {}).get("vllm"))
+    if not found:
+        raise ValueError(f"no {VLLM_IMAGE} runtime_image_tag in context.yaml")
+    return ".".join(str(part) for part in max(found))
+
+
+def filter_vllm_releases(releases: list[dict], pin: str, limit: int = MAX_SOURCE_BUILDS) -> list[str]:
+    """Stable vLLM tags (vX.Y.Z exactly) newer than pin, newest first."""
+    floor = _semver(pin)
+    found = {}
+    for release in releases:
+        if release.get("prerelease") or release.get("draft"):
+            continue
+        tag = release.get("tag_name", "")
+        if STABLE_TAG_RE.fullmatch(tag) and _semver(tag) > floor:
+            found[_semver(tag)] = tag
+    return [found[key] for key in sorted(found, reverse=True)[:limit]]
+
+
+def newest_nightly_tag(tags: list[dict]) -> str | None:
+    """First nightly-<sha> tag in a Docker Hub listing ordered newest first."""
+    for tag in tags:
+        if NIGHTLY_TAG_RE.fullmatch(tag.get("name", "")):
+            return tag["name"]
+    return None
+
+
+def build_source_matrix(dynamo_sha: str, stable_tags: list[str], nightly_tag: str | None) -> list[dict]:
+    def entry(label: str, vllm_tag: str, tag_version: str) -> dict:
+        version = f"main-vllm{label}"
+        return {
+            "version": version,
+            "variant": "source",
+            "kind": "source",
+            "image_repo": SOURCE_IMAGE_REPO,
+            "image": f"{SOURCE_IMAGE_REPO}:{version}",
+            "vllm_tag": vllm_tag,
+            "dynamo_commit": dynamo_sha,
+            "patched_image_name": SOURCE_IMAGE_NAME,
+            "tag_version": tag_version,
+        }
+
+    short = dynamo_sha[:7]
+    builds = [entry(tag[1:], tag, f"vllm{tag[1:]}-{short}") for tag in stable_tags]
+    if nightly_tag:
+        vllm_sha = NIGHTLY_TAG_RE.fullmatch(nightly_tag).group(1)
+        builds.append(entry("-nightly", nightly_tag, f"vllm-nightly-{vllm_sha[:7]}-{short}"))
+    return builds
 
 
 def fetch_releases(token: str) -> list[dict]:
@@ -76,6 +165,45 @@ def fetch_releases(token: str) -> list[dict]:
         headers["Authorization"] = f"Bearer {token}"
     with urllib.request.urlopen(urllib.request.Request(RELEASES_URL, headers=headers)) as response:
         return json.load(response)
+
+
+def _get_json(url: str, token: str = ""):
+    headers = {"Accept": "application/vnd.github+json"} if "api.github.com" in url else {}
+    if token and "api.github.com" in url:
+        headers["Authorization"] = f"Bearer {token}"
+    with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60) as response:
+        return json.load(response)
+
+
+def _get_text(url: str) -> str:
+    with urllib.request.urlopen(url, timeout=60) as response:
+        return response.read().decode()
+
+
+def hub_status(url: str) -> int:
+    try:
+        with urllib.request.urlopen(url, timeout=60) as response:
+            return response.status
+    except urllib.error.HTTPError as exc:
+        return exc.code
+
+
+def source_targets(token: str = "") -> list[dict]:
+    """Dynamo main x every vLLM the newest Dynamo release does not support yet."""
+    newest = filter_releases(fetch_releases(token), 1)
+    if not newest:
+        return []
+    pin = release_vllm_pin(_get_text(CONTEXT_YAML_URL.format(tag=f"v{newest[0]}")))
+    dynamo_sha = _get_json(DYNAMO_MAIN_URL, token)["sha"]
+    stable = []
+    for tag in filter_vllm_releases(_get_json(VLLM_RELEASES_URL, token), pin):
+        if ngc_tag_exists(tag, lambda _url, t=tag: hub_status(HUB_TAG_URL.format(tag=t))):
+            stable.append(tag)
+        else:
+            print(f"::warning::no Docker Hub image {VLLM_IMAGE}:{tag}; skipping")
+    nightly = newest_nightly_tag(_get_json(HUB_NIGHTLY_URL).get("results", []))
+    print(f"Dynamo {newest[0]} ships vLLM {pin}; source builds: {stable + ([nightly] if nightly else [])}")
+    return build_source_matrix(dynamo_sha, stable, nightly)
 
 
 def ngc_token() -> str:
@@ -103,6 +231,7 @@ def run(
     http_get_status_fn=http_get_status,
     token: str = "",
     only_version: str = "",
+    source_targets_fn=None,
 ) -> list[dict]:
     versions = filter_releases(fetch_releases_fn(token), max_versions)
     published = []
@@ -113,15 +242,25 @@ def run(
             print(f"::warning::no NGC image {IMAGE_REPO}:{version}; skipping")
     matrix = [m for m in build_matrix(published) if only_version in ("", m["version"])]
 
+    # Source builds are best effort: a lookup failure must not cost the official scans.
+    try:
+        builds = (source_targets_fn or (lambda: source_targets(token)))()
+    except Exception as exc:  # noqa: BLE001
+        print(f"::warning::source build discovery failed: {exc}")
+        builds = []
+    builds = [b for b in builds if only_version in ("", b["version"])]
+
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     (out_dir / "matrix.json").write_text(json.dumps(matrix, indent=2))
-    (out_dir / "expected.json").write_text(json.dumps(matrix, indent=2))
+    (out_dir / "builds.json").write_text(json.dumps(builds, indent=2))
+    (out_dir / "expected.json").write_text(json.dumps(matrix + builds, indent=2))
 
     github_output = os.environ.get("GITHUB_OUTPUT")
     if github_output:
         with open(github_output, "a", encoding="utf-8") as fh:
             fh.write(f"matrix={json.dumps({'include': matrix})}\n")
+            fh.write(f"builds={json.dumps({'include': builds})}\n")
     return matrix
 
 
@@ -130,7 +269,7 @@ def main() -> None:
     parser.add_argument("--max-versions", type=int, default=10)
     parser.add_argument("--out-dir", type=Path, required=True)
     parser.add_argument("--token", default=os.environ.get("GITHUB_TOKEN", ""))
-    parser.add_argument("--only-version", default="", help="keep only this version, e.g. 1.7.0")
+    parser.add_argument("--only-version", default="", help="keep only this version, e.g. 1.7.0 or main-vllm-nightly")
     args = parser.parse_args()
     matrix = run(max_versions=args.max_versions, out_dir=args.out_dir, token=args.token,
                  only_version=args.only_version)

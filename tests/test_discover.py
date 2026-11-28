@@ -80,6 +80,7 @@ def test_build_matrix_shape():
         "variant": "gpu",
         "image": "nvcr.io/nvidia/ai-dynamo/vllm-runtime:1.7.0",
         "image_repo": "nvcr.io/nvidia/ai-dynamo/vllm-runtime",
+        "kind": "official",
     }]
 
 
@@ -91,13 +92,14 @@ def test_run_writes_matrix_and_expected_and_github_output(tmp_path, monkeypatch)
         out_dir=tmp_path / "out",
         fetch_releases_fn=lambda _token: [rel("v1.7.0"), rel("v1.6.2")],
         http_get_status_fn=lambda _url: 200,
+        source_targets_fn=lambda: [],
     )
     assert [m["version"] for m in matrix] == ["1.7.0", "1.6.2"]
     assert json.loads((tmp_path / "out" / "matrix.json").read_text()) == matrix
     assert json.loads((tmp_path / "out" / "expected.json").read_text()) == matrix
-    line = output.read_text().strip()
-    assert line.startswith("matrix=")
-    assert json.loads(line[len("matrix="):]) == {"include": matrix}
+    lines = dict(line.split("=", 1) for line in output.read_text().splitlines())
+    assert json.loads(lines["matrix"]) == {"include": matrix}
+    assert json.loads(lines["builds"]) == {"include": []}
 
 
 def test_run_skips_missing_tag_with_warning(tmp_path, monkeypatch, capsys):
@@ -107,6 +109,7 @@ def test_run_skips_missing_tag_with_warning(tmp_path, monkeypatch, capsys):
         out_dir=tmp_path / "out",
         fetch_releases_fn=lambda _token: [rel("v1.7.0"), rel("v1.6.2")],
         http_get_status_fn=lambda url: 404 if url.endswith("/1.7.0") else 200,
+        source_targets_fn=lambda: [],
     )
     assert [m["version"] for m in matrix] == ["1.6.2"]
     assert "::warning::" in capsys.readouterr().out
@@ -119,6 +122,145 @@ def test_run_only_version_filters(tmp_path, monkeypatch):
         out_dir=tmp_path / "out",
         fetch_releases_fn=lambda _token: [rel("v1.7.0"), rel("v1.6.2")],
         http_get_status_fn=lambda _url: 200,
+        source_targets_fn=lambda: [],
         only_version="1.6.2",
     )
     assert [m["version"] for m in matrix] == ["1.6.2"]
+
+
+from discover import build_source_matrix, filter_vllm_releases, newest_nightly_tag, release_vllm_pin
+
+DSHA = "d48216c0123456789abcdef0123456789abcdef0"
+VSHA = "70b67cf80585b671b57ea748232ff6c68e7ba4d7"
+
+CONTEXT_YAML = """
+dynamo:
+  version: 1.7.0
+vllm:
+  cuda12.9:
+    runtime_image: vllm/vllm-openai
+    runtime_image_tag: v0.31.0-ubuntu2404
+  cuda13.0:
+    runtime_image: vllm/vllm-openai
+    runtime_image_tag: v0.33.0
+    vllm_omni_ref: "v0.33.0rc1"
+  xpu:
+    runtime_image: intel/vllm
+    runtime_image_tag: v0.40.0-xpu
+sglang:
+  cuda13.0:
+    runtime_image: vllm/vllm-openai
+    runtime_image_tag: v9.9.9
+"""
+
+
+def test_release_vllm_pin_picks_vllm_openai_tag():
+    assert release_vllm_pin(CONTEXT_YAML) == "0.33.0"
+
+
+def test_release_vllm_pin_without_vllm_openai_raises():
+    with pytest.raises(ValueError):
+        release_vllm_pin("vllm:\n  xpu:\n    runtime_image: intel/vllm\n    runtime_image_tag: v1.0.0\n")
+
+
+def test_filter_vllm_releases_newer_than_pin():
+    releases = [
+        rel("v0.35.0", draft=True),
+        rel("v0.34.0"),
+        rel("v0.33.0rc3"),
+        rel("v0.33.0"),
+        rel("v0.32.0"),
+    ]
+    assert filter_vllm_releases(releases, "0.33.0") == ["v0.34.0"]
+    many = [rel(f"v0.{n}.0") for n in range(30, 40)]
+    assert filter_vllm_releases(many, "0.33.0") == ["v0.39.0", "v0.38.0", "v0.37.0"]
+    assert filter_vllm_releases(many, "0.33.0", limit=1) == ["v0.39.0"]
+
+
+def test_newest_nightly_tag_skips_aliases():
+    tags = [{"name": n} for n in [
+        "nightly", "nightly-x86_64", f"cu135-nightly-{VSHA}", f"efa-nightly-{VSHA}", f"nightly-{VSHA}",
+        "nightly-de7cf7f8cb5dc47d2e65207e0fabbe2c8f0d73b3"]]
+    assert newest_nightly_tag(tags) == f"nightly-{VSHA}"
+    assert newest_nightly_tag([{"name": "nightly"}]) is None
+
+
+def test_build_source_matrix_shape():
+    builds = build_source_matrix(DSHA, ["v0.34.0"], f"nightly-{VSHA}")
+    assert builds == [
+        {
+            "version": "main-vllm0.34.0",
+            "variant": "source",
+            "kind": "source",
+            "image_repo": "dynamo-vllm-security-build/vllm-runtime-main",
+            "image": "dynamo-vllm-security-build/vllm-runtime-main:main-vllm0.34.0",
+            "vllm_tag": "v0.34.0",
+            "dynamo_commit": DSHA,
+            "patched_image_name": "vllm-runtime-main",
+            "tag_version": "vllm0.34.0-d48216c",
+        },
+        {
+            "version": "main-vllm-nightly",
+            "variant": "source",
+            "kind": "source",
+            "image_repo": "dynamo-vllm-security-build/vllm-runtime-main",
+            "image": "dynamo-vllm-security-build/vllm-runtime-main:main-vllm-nightly",
+            "vllm_tag": f"nightly-{VSHA}",
+            "dynamo_commit": DSHA,
+            "patched_image_name": "vllm-runtime-main",
+            "tag_version": "vllm-nightly-70b67cf-d48216c",
+        },
+    ]
+    assert build_source_matrix(DSHA, [], None) == []
+
+
+def test_run_writes_builds_output(tmp_path, monkeypatch):
+    output = tmp_path / "github_output.txt"
+    monkeypatch.setenv("GITHUB_OUTPUT", str(output))
+    builds = build_source_matrix(DSHA, ["v0.34.0"], None)
+    matrix = run(
+        max_versions=10,
+        out_dir=tmp_path / "out",
+        fetch_releases_fn=lambda _token: [rel("v1.7.0")],
+        http_get_status_fn=lambda _url: 200,
+        source_targets_fn=lambda: builds,
+    )
+    out = tmp_path / "out"
+    assert json.loads((out / "builds.json").read_text()) == builds
+    assert json.loads((out / "expected.json").read_text()) == matrix + builds
+    lines = dict(line.split("=", 1) for line in output.read_text().splitlines())
+    assert json.loads(lines["builds"]) == {"include": builds}
+
+
+def test_run_only_version_selects_a_source_build(tmp_path, monkeypatch):
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+    builds = build_source_matrix(DSHA, ["v0.34.0"], f"nightly-{VSHA}")
+    matrix = run(
+        max_versions=10,
+        out_dir=tmp_path / "out",
+        fetch_releases_fn=lambda _token: [rel("v1.7.0")],
+        http_get_status_fn=lambda _url: 200,
+        source_targets_fn=lambda: builds,
+        only_version="main-vllm-nightly",
+    )
+    assert matrix == []
+    assert [b["version"] for b in json.loads((tmp_path / "out" / "builds.json").read_text())] == [
+        "main-vllm-nightly"]
+
+
+def test_run_source_failure_keeps_official(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+
+    def broken():
+        raise OSError("docker hub down")
+
+    matrix = run(
+        max_versions=10,
+        out_dir=tmp_path / "out",
+        fetch_releases_fn=lambda _token: [rel("v1.7.0")],
+        http_get_status_fn=lambda _url: 200,
+        source_targets_fn=broken,
+    )
+    assert [m["version"] for m in matrix] == ["1.7.0"]
+    assert json.loads((tmp_path / "out" / "builds.json").read_text()) == []
+    assert "::warning::" in capsys.readouterr().out
