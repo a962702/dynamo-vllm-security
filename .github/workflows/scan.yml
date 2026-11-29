@@ -131,8 +131,9 @@ jobs:
 
   build:
     # Dynamo main built from source against each vLLM the newest Dynamo release
-    # does not support yet (see discover.py). Best effort: a failed build only
-    # turns into a job_failed row, the official scan cells are unaffected.
+    # does not support yet (see discover.py). Best effort: render and build may
+    # fail without failing the job; scan.sh then finds no image and records a
+    # build_failed row. The official scan cells are unaffected either way.
     needs: [discover, trivy-db]
     if: fromJson(needs.discover.outputs.builds).include[0] != null
     runs-on: ubuntu-latest
@@ -157,21 +158,22 @@ jobs:
           python-version: '3.12'
       - name: Render the vLLM runtime Dockerfile
         working-directory: dynamo
+        continue-on-error: true
         run: |
           pip install --quiet jinja2 pyyaml==6.0.3
           python3 container/render.py --framework vllm --target runtime --output-short-filename
       - name: Build Dynamo main on vLLM ${{ matrix.vllm_tag }}
         working-directory: dynamo
+        continue-on-error: true
         env:
           VLLM_TAG: ${{ matrix.vllm_tag }}
           DYNAMO_COMMIT: ${{ matrix.dynamo_commit }}
           IMAGE: ${{ matrix.image }}
         run: |
-          set -o pipefail
-          DOCKER_BUILDKIT=1 docker build --target runtime \
+          DOCKER_BUILDKIT=1 docker build --progress=plain --target runtime \
             --build-arg RUNTIME_IMAGE_TAG="${VLLM_TAG}" \
             --build-arg DYNAMO_COMMIT_SHA="${DYNAMO_COMMIT}" \
-            -t "${IMAGE}" -f container/rendered.Dockerfile . 2>&1 | tail -n 300
+            -t "${IMAGE}" -f container/rendered.Dockerfile .
           # The build cache holds tens of GB the scan and patch steps need.
           docker builder prune -af
           df -h /

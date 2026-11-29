@@ -27,12 +27,20 @@ patched_tag() {
 }
 
 json_or_null() {
-  if [ -n "$1" ]; then echo "\"$1\""; else echo "null"; fi
+  if [ -z "$1" ]; then echo "null"; return; fi
+  local value="${1//\\/\\\\}"
+  value="${value//\"/\\\"}"
+  echo "\"${value}\""
 }
 
 # "kind", "dynamo_commit" and "vllm_tag" summary fields (no braces).
 provenance_fields() {
   echo "\"kind\":$(json_or_null "${KIND:-official}"),\"dynamo_commit\":$(json_or_null "${DYNAMO_COMMIT:-}"),\"vllm_tag\":$(json_or_null "${VLLM_TAG:-}")"
+}
+
+# With SKIP_PULL=1 the image comes from a build step, so a missing image means that build failed.
+fetch_failure_status() {
+  if [ "${SKIP_PULL:-}" = "1" ]; then echo "build_failed"; else echo "pull_failed"; fi
 }
 
 # Pull the image, or with SKIP_PULL=1 only check that the local build exists.
@@ -184,7 +192,7 @@ main() {
 
   echo "Fetching ${IMAGE}"
   if ! fetch_image "${IMAGE}"; then
-    write_failure_summary "pull_failed"
+    write_failure_summary "$(fetch_failure_status)"
     exit 0
   fi
 

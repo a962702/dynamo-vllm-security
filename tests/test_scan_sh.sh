@@ -100,6 +100,7 @@ done
 
 assert_eq "null" "$(json_or_null "")" "json_or_null maps empty to null"
 assert_eq '"v0.34.0"' "$(json_or_null v0.34.0)" "json_or_null quotes a value"
+assert_eq 'a"b\c' "$(python3 -c 'import json,sys; print(json.loads(sys.argv[1]))' "$(json_or_null 'a"b\c')")" "json_or_null escapes quotes and backslashes"
 
 out_dir="$(mktemp -d)"
 ( OUT_DIR="${out_dir}" SAFE_NAME=s VERSION=main-vllm0.34.0 VARIANT=source IMAGE=i \
@@ -119,6 +120,8 @@ assert_eq "image inspect local/x:y" "$(cat "${fetch_log}")" "SKIP_PULL=1 checks 
 : > "${fetch_log}"
 ( docker() { echo "$*" >> "${fetch_log}"; }; fetch_image nvcr.io/a:b )
 assert_eq "pull nvcr.io/a:b" "$(cat "${fetch_log}")" "fetch_image pulls by default"
+assert_eq "build_failed" "$(SKIP_PULL=1 fetch_failure_status)" "missing local build is build_failed"
+assert_eq "pull_failed" "$(unset SKIP_PULL; fetch_failure_status)" "failed pull is pull_failed"
 rm -f "${fetch_log}"
 
 assert_eq "ghcr.io/a962702/dynamo-vllm-security/vllm-runtime-main:vllm0.34.0-d48216c-20261129" \

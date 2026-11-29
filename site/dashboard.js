@@ -140,6 +140,7 @@ function dash(value) {
 // How far the patch got for one image.
 function patchState(entry) {
   if (entry.status === "smoke_failed") return { label: "Import failed", tone: "bad" };
+  if (entry.status === "build_failed") return { label: "Build failed", tone: "bad" };
   if (entry.status !== "ok") return { label: "Scan failed", tone: "bad" };
   if (!entry.patched_image) return { label: "Not published", tone: "bad" };
   if (!entry.python_patch) return { label: "OS only", tone: "warn" };
@@ -326,7 +327,7 @@ function severitySplit(rows) {
 // per slide, a verdict per finding (affected / conditional / not affected)
 // and W/X/Y columns (impact, reasoning, remediation). Every remaining
 // Critical/High finding is listed; Medium and below only as a total.
-function buildReportPrompt({ date, version, image, historyRow, summaryEntry, before, after, language, organization }) {
+function buildReportPrompt({ date, version, title, image, historyRow, summaryEntry, before, after, language, organization }) {
   const beforeAll = uniqueFindings(rawFindings(before));
   const beforeMajor = beforeAll.filter(isMajor);
   const afterAll = uniqueFindings(rawFindings(after));
@@ -395,7 +396,7 @@ function buildReportPrompt({ date, version, image, historyRow, summaryEntry, bef
     "",
     "## Deck structure",
     "One message per slide; each slide title states the conclusion, not the topic. Group slides into three parts and show the part in each slide's eyebrow as \"Part N ・ topic\", keeping \"Part N\" in English.",
-    `1. Cover. Eyebrow, verbatim and not translated: "${eyebrow}". Title: "Dynamo vLLM runtime ${version} 弱點掃描" with the second line "Critical + High 影響評估" (translate both if the deck language is not Traditional Chinese). One line on the goal (how many CRITICAL/HIGH remain in the patched image and what to do about them). One line on the data source (Trivy, scan date, severity ∈ {CRITICAL, HIGH}). Date "${month}" at bottom right.`,
+    `1. Cover. Eyebrow, verbatim and not translated: "${eyebrow}". Title: "Dynamo vLLM runtime ${title ?? version} 弱點掃描" with the second line "Critical + High 影響評估" (translate both if the deck language is not Traditional Chinese). One line on the goal (how many CRITICAL/HIGH remain in the patched image and what to do about them). One line on the data source (Trivy, scan date, severity ∈ {CRITICAL, HIGH}). Date "${month}" at bottom right.`,
     "2. Part 1, status overview. Title with the headline (how many remain and how many actually matter). A 100% horizontal bar of the three verdicts with a legend under it (count and %). Below, a category × verdict table: rows = categories that have findings (for example Linux kernel headers, other OS packages, Python packages, Dynamo and vLLM themselves) plus a total row; columns = category, count, Affected, Conditional, Not affected, page of its detail slide. Zeros in light grey, Not affected in green, Affected in red. One line under the table naming the Affected and Conditional findings.",
     "3. Part 1, what the patch fixed. Big before -> after CRITICAL/HIGH numbers and the resolved findings by package; one line on what was held back or skipped and why.",
     "4. Part 2, one slide per category, biggest first. Left column: the count as a big number with its share of all remaining CRITICAL/HIGH under it (\"條 ・ 佔 C/H x%\" in Traditional Chinese), the severity split, and the verdict. Right side, three columns: Impact (W), Why it is or is not exploitable here (X), Remediation (Y), each as numbered points (01, 02, 03). For a category with several packages, use a table instead: package (count) | verdict | explanation | fixed version | CVE IDs.",
@@ -762,7 +763,8 @@ async function viewSelectedReport() {
     const image = source
       ? `${builtFrom(source)} (built from source; ${SOURCE_NOTICE})`
       : summaryEntry?.image ?? `nvcr.io/nvidia/ai-dynamo/vllm-runtime:${version}`;
-    showPrompt({ date, version, image, historyRow, summaryEntry, before, after });
+    const title = source ? displayName(source) : version;
+    showPrompt({ date, version, title, image, historyRow, summaryEntry, before, after });
   } else {
     document.getElementById("prompt-block").hidden = true;
   }
