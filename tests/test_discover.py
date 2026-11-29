@@ -92,7 +92,7 @@ def test_run_writes_matrix_and_expected_and_github_output(tmp_path, monkeypatch)
         out_dir=tmp_path / "out",
         fetch_releases_fn=lambda _token: [rel("v1.7.0"), rel("v1.6.2")],
         http_get_status_fn=lambda _url: 200,
-        source_targets_fn=lambda: [],
+        source_targets_fn=lambda _releases: [],
     )
     assert [m["version"] for m in matrix] == ["1.7.0", "1.6.2"]
     assert json.loads((tmp_path / "out" / "matrix.json").read_text()) == matrix
@@ -109,7 +109,7 @@ def test_run_skips_missing_tag_with_warning(tmp_path, monkeypatch, capsys):
         out_dir=tmp_path / "out",
         fetch_releases_fn=lambda _token: [rel("v1.7.0"), rel("v1.6.2")],
         http_get_status_fn=lambda url: 404 if url.endswith("/1.7.0") else 200,
-        source_targets_fn=lambda: [],
+        source_targets_fn=lambda _releases: [],
     )
     assert [m["version"] for m in matrix] == ["1.6.2"]
     assert "::warning::" in capsys.readouterr().out
@@ -122,7 +122,7 @@ def test_run_only_version_filters(tmp_path, monkeypatch):
         out_dir=tmp_path / "out",
         fetch_releases_fn=lambda _token: [rel("v1.7.0"), rel("v1.6.2")],
         http_get_status_fn=lambda _url: 200,
-        source_targets_fn=lambda: [],
+        source_targets_fn=lambda _releases: [],
         only_version="1.6.2",
     )
     assert [m["version"] for m in matrix] == ["1.6.2"]
@@ -223,7 +223,7 @@ def test_run_writes_builds_output(tmp_path, monkeypatch):
         out_dir=tmp_path / "out",
         fetch_releases_fn=lambda _token: [rel("v1.7.0")],
         http_get_status_fn=lambda _url: 200,
-        source_targets_fn=lambda: builds,
+        source_targets_fn=lambda _releases: builds,
     )
     out = tmp_path / "out"
     assert json.loads((out / "builds.json").read_text()) == builds
@@ -240,7 +240,7 @@ def test_run_only_version_selects_a_source_build(tmp_path, monkeypatch):
         out_dir=tmp_path / "out",
         fetch_releases_fn=lambda _token: [rel("v1.7.0")],
         http_get_status_fn=lambda _url: 200,
-        source_targets_fn=lambda: builds,
+        source_targets_fn=lambda _releases: builds,
         only_version="main-vllm-nightly",
     )
     assert matrix == []
@@ -251,7 +251,7 @@ def test_run_only_version_selects_a_source_build(tmp_path, monkeypatch):
 def test_run_source_failure_keeps_official(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
 
-    def broken():
+    def broken(_releases):
         raise OSError("docker hub down")
 
     matrix = run(
@@ -264,3 +264,66 @@ def test_run_source_failure_keeps_official(tmp_path, monkeypatch, capsys):
     assert [m["version"] for m in matrix] == ["1.7.0"]
     assert json.loads((tmp_path / "out" / "builds.json").read_text()) == []
     assert "::warning::" in capsys.readouterr().out
+
+
+from discover import hub_tag_exists, source_targets
+
+
+def test_hub_tag_exists_names_docker_hub_on_failure():
+    calls = []
+
+    def status(url):
+        calls.append(url)
+        return 429
+
+    with pytest.raises(RuntimeError, match="vllm/vllm-openai:v0.34.0") as excinfo:
+        hub_tag_exists("v0.34.0", status, attempts=2)
+    assert "nvcr" not in str(excinfo.value)
+    assert calls[0] == "https://hub.docker.com/v2/repositories/vllm/vllm-openai/tags/v0.34.0"
+    assert hub_tag_exists("v0.34.0", lambda _url: 404) is False
+
+
+def fake_get_json(responses):
+    def get_json(url, _token=""):
+        return responses[url]
+    return get_json
+
+
+def test_source_targets_from_fake_http(capsys):
+    responses = {
+        discover.DYNAMO_MAIN_URL: {"sha": DSHA},
+        discover.VLLM_RELEASES_URL: [rel("v0.36.0"), rel("v0.35.0"), rel("v0.34.0"), rel("v0.33.0")],
+        discover.HUB_NIGHTLY_URL: {"results": [{"name": "nightly"}, {"name": f"nightly-{VSHA}"}]},
+    }
+    texts = []
+
+    def get_text(url):
+        texts.append(url)
+        return CONTEXT_YAML
+
+    hub = {"v0.36.0": 404, "v0.35.0": 429, "v0.34.0": 200}
+    builds = source_targets(
+        [rel("v1.7.0"), rel("v1.6.2")],
+        get_json_fn=fake_get_json(responses),
+        get_text_fn=get_text,
+        hub_status_fn=lambda url: hub[url.rsplit("/", 1)[1]],
+    )
+    assert texts == ["https://raw.githubusercontent.com/ai-dynamo/dynamo/v1.7.0/container/context.yaml"]
+    assert [b["vllm_tag"] for b in builds] == ["v0.34.0", f"nightly-{VSHA}"]
+    out = capsys.readouterr().out
+    assert "no Docker Hub image vllm/vllm-openai:v0.36.0" in out
+    assert "could not check Docker Hub image vllm/vllm-openai:v0.35.0" in out
+
+
+def test_run_passes_fetched_releases_to_source_targets(tmp_path, monkeypatch):
+    monkeypatch.delenv("GITHUB_OUTPUT", raising=False)
+    fetches, seen = [], []
+
+    def fetch(_token):
+        fetches.append(1)
+        return [rel("v1.7.0")]
+
+    run(max_versions=10, out_dir=tmp_path / "out", fetch_releases_fn=fetch,
+        http_get_status_fn=lambda _url: 200, source_targets_fn=lambda releases: seen.append(releases) or [])
+    assert len(fetches) == 1
+    assert seen == [[rel("v1.7.0")]]

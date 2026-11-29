@@ -55,11 +55,10 @@ def filter_releases(releases: list[dict], max_versions: int) -> list[str]:
     return [found[key] for key in sorted(found, reverse=True)[:max_versions]]
 
 
-def ngc_tag_exists(tag: str, get_status_fn, attempts: int = 3) -> bool:
-    """Whether the NGC image tag exists. Only a 404 means "not published";
+def _tag_exists(image: str, url: str, get_status_fn, attempts: int) -> bool:
+    """Whether a registry tag exists. Only a 404 means "not published";
     anything else (401 token trouble, 429, 5xx, network errors) is retried and
     then raised, so a transient failure can never silently shrink the matrix."""
-    url = NGC_MANIFEST_URL.format(tag=tag)
     last_exc: Exception | None = None
     for attempt in range(attempts):
         try:
@@ -68,12 +67,22 @@ def ngc_tag_exists(tag: str, get_status_fn, attempts: int = 3) -> bool:
                 return True
             if status == 404:
                 return False
-            last_exc = RuntimeError(f"unexpected status {status} checking {IMAGE_REPO}:{tag}")
+            last_exc = RuntimeError(f"unexpected status {status} checking {image}")
         except Exception as exc:  # noqa: BLE001 - deliberately broad, retried below
             last_exc = exc
         if attempt < attempts - 1:
             time.sleep(2 ** attempt)
-    raise RuntimeError(f"failed checking {IMAGE_REPO}:{tag} after {attempts} attempts") from last_exc
+    raise RuntimeError(f"failed checking {image} after {attempts} attempts") from last_exc
+
+
+def ngc_tag_exists(tag: str, get_status_fn, attempts: int = 3) -> bool:
+    """Whether the NGC image tag exists."""
+    return _tag_exists(f"{IMAGE_REPO}:{tag}", NGC_MANIFEST_URL.format(tag=tag), get_status_fn, attempts)
+
+
+def hub_tag_exists(tag: str, get_status_fn, attempts: int = 3) -> bool:
+    """Whether the Docker Hub vLLM image tag exists."""
+    return _tag_exists(f"{VLLM_IMAGE}:{tag}", HUB_TAG_URL.format(tag=tag), get_status_fn, attempts)
 
 
 def build_matrix(versions: list[str]) -> list[dict]:
@@ -188,20 +197,28 @@ def hub_status(url: str) -> int:
         return exc.code
 
 
-def source_targets(token: str = "") -> list[dict]:
-    """Dynamo main x every vLLM the newest Dynamo release does not support yet."""
-    newest = filter_releases(fetch_releases(token), 1)
+def source_targets(releases: list[dict], token: str = "", get_json_fn=_get_json,
+                   get_text_fn=_get_text, hub_status_fn=hub_status) -> list[dict]:
+    """Dynamo main x every vLLM the newest Dynamo release does not support yet.
+    `releases` are the Dynamo GitHub releases run() already fetched."""
+    newest = filter_releases(releases, 1)
     if not newest:
         return []
-    pin = release_vllm_pin(_get_text(CONTEXT_YAML_URL.format(tag=f"v{newest[0]}")))
-    dynamo_sha = _get_json(DYNAMO_MAIN_URL, token)["sha"]
+    pin = release_vllm_pin(get_text_fn(CONTEXT_YAML_URL.format(tag=f"v{newest[0]}")))
+    dynamo_sha = get_json_fn(DYNAMO_MAIN_URL, token)["sha"]
     stable = []
-    for tag in filter_vllm_releases(_get_json(VLLM_RELEASES_URL, token), pin):
-        if ngc_tag_exists(tag, lambda _url, t=tag: hub_status(HUB_TAG_URL.format(tag=t))):
+    for tag in filter_vllm_releases(get_json_fn(VLLM_RELEASES_URL, token), pin):
+        # One tag that cannot be checked is skipped; it must not drop the others.
+        try:
+            exists = hub_tag_exists(tag, hub_status_fn)
+        except RuntimeError as exc:
+            print(f"::warning::could not check Docker Hub image {VLLM_IMAGE}:{tag}; skipping: {exc}")
+            continue
+        if exists:
             stable.append(tag)
         else:
             print(f"::warning::no Docker Hub image {VLLM_IMAGE}:{tag}; skipping")
-    nightly = newest_nightly_tag(_get_json(HUB_NIGHTLY_URL).get("results", []))
+    nightly = newest_nightly_tag(get_json_fn(HUB_NIGHTLY_URL).get("results", []))
     print(f"Dynamo {newest[0]} ships vLLM {pin}; source builds: {stable + ([nightly] if nightly else [])}")
     return build_source_matrix(dynamo_sha, stable, nightly)
 
@@ -233,7 +250,8 @@ def run(
     only_version: str = "",
     source_targets_fn=None,
 ) -> list[dict]:
-    versions = filter_releases(fetch_releases_fn(token), max_versions)
+    releases = fetch_releases_fn(token)
+    versions = filter_releases(releases, max_versions)
     published = []
     for version in versions:
         if ngc_tag_exists(version, http_get_status_fn):
@@ -244,7 +262,7 @@ def run(
 
     # Source builds are best effort: a lookup failure must not cost the official scans.
     try:
-        builds = (source_targets_fn or (lambda: source_targets(token)))()
+        builds = (source_targets_fn or (lambda rs: source_targets(rs, token)))(releases)
     except Exception as exc:  # noqa: BLE001
         print(f"::warning::source build discovery failed: {exc}")
         builds = []
