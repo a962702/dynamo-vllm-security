@@ -650,7 +650,7 @@ function chartColors() {
 
 let trendChart = null;
 
-function renderTrendChart(history, version, phase) {
+function renderTrendChart(history, version, phase, rebuild = false) {
   const rows = history
     .filter((row) => row.version === version)
     .sort((a, b) => a.date.localeCompare(b.date));
@@ -664,11 +664,25 @@ function renderTrendChart(history, version, phase) {
     pointRadius: rows.length === 1 ? 3 : 0,
     spanGaps: false,
   }));
-  if (trendChart) trendChart.destroy();
   const colors = chartColors();
   Chart.defaults.font.family = "Barlow, system-ui, sans-serif";
   Chart.defaults.color = colors.text;
   Chart.defaults.borderColor = colors.grid;
+  // Update the existing chart in place: destroy() shrinks the canvas back to
+  // its height="120" attribute, and the shorter page clamps the scroll
+  // position, so a reader scrolled down jumps up on every selector change.
+  // A theme switch still rebuilds: update() keeps the colors the chart
+  // resolved from Chart.defaults when it was created.
+  if (trendChart && rebuild) {
+    trendChart.destroy();
+    trendChart = null;
+  }
+  if (trendChart) {
+    trendChart.data.labels = rows.map((row) => row.date);
+    trendChart.data.datasets = datasets;
+    trendChart.update();
+    return;
+  }
   trendChart = new Chart(document.getElementById("trend-chart"), {
     type: "line",
     data: { labels: rows.map((row) => row.date), datasets },
@@ -687,12 +701,12 @@ function wireTrend(history, entries) {
   const known = new Set(history.map((row) => row.version));
   versionSelect.innerHTML = entries.filter((e) => known.has(e.version))
     .map((e) => `<option value="${escapeHtml(e.version)}">${escapeHtml(isSource(e) ? `main + vLLM ${e.version.endsWith("nightly") ? "nightly" : e.version.replace(/^main-vllm/, "")}` : e.version)}</option>`).join("");
-  const redraw = () => {
-    if (versionSelect.value) renderTrendChart(history, versionSelect.value, typeSelect.value);
+  const redraw = (rebuild = false) => {
+    if (versionSelect.value) renderTrendChart(history, versionSelect.value, typeSelect.value, rebuild);
   };
-  versionSelect.addEventListener("change", redraw);
-  typeSelect.addEventListener("change", redraw);
-  chartRedraw = () => { if (trendChart) redraw(); };
+  versionSelect.addEventListener("change", () => redraw());
+  typeSelect.addEventListener("change", () => redraw());
+  chartRedraw = () => { if (trendChart) redraw(true); };
   return redraw;
 }
 
