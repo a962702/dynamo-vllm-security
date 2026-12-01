@@ -82,9 +82,10 @@ GHCR_OWNER=<owner> OUT_DIR=scan-out SCAN_DATE=$(date -u +%Y%m%d) \
 TAG_SUFFIX=-local SKIP_PUSH=1 ./scripts/scan.sh
 ```
 
-The workflow (`.github/workflows/scan.yml`) runs daily at 00:11 UTC and can be
-started by hand with `only_version` to test a single image on a branch; branch
-runs push `-test` tags and never publish the dashboard.
+The workflow (`.github/workflows/scan.yml`) is started daily by an external
+scheduler through the `workflow_dispatch` API. Start it by hand with
+`only_version` to test a single image on a branch; branch runs push `-test`
+tags and never publish the dashboard.
 
 ## Latest Scan Summary
 

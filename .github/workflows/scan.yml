@@ -1,8 +1,8 @@
 name: Dynamo vLLM Image Security Scan
 
 on:
-  schedule:
-    - cron: '11 0 * * *'
+  # Started daily by an external scheduler through the workflow_dispatch API;
+  # GitHub's own schedule trigger ran 7-10 hours late.
   workflow_dispatch:
     inputs:
       max_versions:
