@@ -1,0 +1,408 @@
+[
+  {
+    "version": "1.8.0",
+    "variant": "gpu",
+    "image": "nvcr.io/nvidia/ai-dynamo/vllm-runtime:1.8.0",
+    "kind": "official",
+    "dynamo_commit": null,
+    "vllm_tag": null,
+    "vllm_version": "0.35.0",
+    "scanned_at": "2026-12-19T00:16:58Z",
+    "before": {
+      "CRITICAL": 43,
+      "HIGH": 626,
+      "MEDIUM": 1400,
+      "LOW": 1239,
+      "UNKNOWN": 4,
+      "total": 3312
+    },
+    "after": {
+      "CRITICAL": 43,
+      "HIGH": 623,
+      "MEDIUM": 1240,
+      "LOW": 1196,
+      "UNKNOWN": 4,
+      "total": 3106
+    },
+    "system_upgrade_ok": true,
+    "python_upgrade_ok": true,
+    "patched_image": "ghcr.io/a962702/dynamo-vllm-security/vllm-runtime:1.8.0-20261219",
+    "python_patch": {
+      "upgraded": 2,
+      "failed": 0,
+      "blocked": 0,
+      "pip_removed": true,
+      "skipped": [
+        "setuptools"
+      ]
+    },
+    "status": "ok"
+  },
+  {
+    "version": "1.7.1",
+    "variant": "gpu",
+    "image": "nvcr.io/nvidia/ai-dynamo/vllm-runtime:1.7.1",
+    "kind": "official",
+    "dynamo_commit": null,
+    "vllm_tag": null,
+    "vllm_version": "0.33.0",
+    "scanned_at": "2026-12-19T00:21:32Z",
+    "before": {
+      "CRITICAL": 82,
+      "HIGH": 1309,
+      "MEDIUM": 2743,
+      "LOW": 2529,
+      "UNKNOWN": 4,
+      "total": 6667
+    },
+    "after": {
+      "CRITICAL": 43,
+      "HIGH": 627,
+      "MEDIUM": 1297,
+      "LOW": 1200,
+      "UNKNOWN": 4,
+      "total": 3171
+    },
+    "system_upgrade_ok": true,
+    "python_upgrade_ok": true,
+    "patched_image": "ghcr.io/a962702/dynamo-vllm-security/vllm-runtime:1.7.1-20261219",
+    "python_patch": {
+      "upgraded": 2,
+      "failed": 0,
+      "blocked": 1,
+      "pip_removed": true,
+      "skipped": [
+        "setuptools"
+      ]
+    },
+    "status": "ok"
+  },
+  {
+    "version": "1.7.0",
+    "variant": "gpu",
+    "image": "nvcr.io/nvidia/ai-dynamo/vllm-runtime:1.7.0",
+    "kind": "official",
+    "dynamo_commit": null,
+    "vllm_tag": null,
+    "vllm_version": "0.33.0",
+    "scanned_at": "2026-12-19T00:16:43Z",
+    "before": {
+      "CRITICAL": 82,
+      "HIGH": 1309,
+      "MEDIUM": 2755,
+      "LOW": 2529,
+      "UNKNOWN": 4,
+      "total": 6679
+    },
+    "after": {
+      "CRITICAL": 43,
+      "HIGH": 627,
+      "MEDIUM": 1307,
+      "LOW": 1201,
+      "UNKNOWN": 4,
+      "total": 3182
+    },
+    "system_upgrade_ok": true,
+    "python_upgrade_ok": true,
+    "patched_image": "ghcr.io/a962702/dynamo-vllm-security/vllm-runtime:1.7.0-20261219",
+    "python_patch": {
+      "upgraded": 2,
+      "failed": 0,
+      "blocked": 1,
+      "pip_removed": true,
+      "skipped": [
+        "setuptools"
+      ]
+    },
+    "status": "ok"
+  },
+  {
+    "version": "1.6.2",
+    "variant": "gpu",
+    "image": "nvcr.io/nvidia/ai-dynamo/vllm-runtime:1.6.2",
+    "kind": "official",
+    "dynamo_commit": null,
+    "vllm_tag": null,
+    "vllm_version": "0.31.0",
+    "scanned_at": "2026-12-19T00:16:24Z",
+    "before": {
+      "CRITICAL": 101,
+      "HIGH": 1591,
+      "MEDIUM": 3183,
+      "LOW": 3018,
+      "UNKNOWN": 4,
+      "total": 7897
+    },
+    "after": {
+      "CRITICAL": 45,
+      "HIGH": 641,
+      "MEDIUM": 1393,
+      "LOW": 1221,
+      "UNKNOWN": 4,
+      "total": 3304
+    },
+    "system_upgrade_ok": true,
+    "python_upgrade_ok": true,
+    "patched_image": "ghcr.io/a962702/dynamo-vllm-security/vllm-runtime:1.6.2-20261219",
+    "python_patch": {
+      "upgraded": 3,
+      "failed": 0,
+      "blocked": 1,
+      "pip_removed": true,
+      "skipped": [
+        "setuptools"
+      ]
+    },
+    "status": "ok"
+  },
+  {
+    "version": "1.6.1",
+    "variant": "gpu",
+    "image": "nvcr.io/nvidia/ai-dynamo/vllm-runtime:1.6.1",
+    "kind": "official",
+    "dynamo_commit": null,
+    "vllm_tag": null,
+    "vllm_version": "0.31.0",
+    "scanned_at": "2026-12-19T00:22:57Z",
+    "before": {
+      "CRITICAL": 101,
+      "HIGH": 1600,
+      "MEDIUM": 3185,
+      "LOW": 3024,
+      "UNKNOWN": 4,
+      "total": 7914
+    },
+    "after": {
+      "CRITICAL": 45,
+      "HIGH": 645,
+      "MEDIUM": 1393,
+      "LOW": 1221,
+      "UNKNOWN": 4,
+      "total": 3308
+    },
+    "system_upgrade_ok": true,
+    "python_upgrade_ok": true,
+    "patched_image": "ghcr.io/a962702/dynamo-vllm-security/vllm-runtime:1.6.1-20261219",
+    "python_patch": {
+      "upgraded": 4,
+      "failed": 0,
+      "blocked": 1,
+      "pip_removed": true,
+      "skipped": [
+        "setuptools"
+      ]
+    },
+    "status": "ok"
+  },
+  {
+    "version": "1.6.0",
+    "variant": "gpu",
+    "image": "nvcr.io/nvidia/ai-dynamo/vllm-runtime:1.6.0",
+    "kind": "official",
+    "dynamo_commit": null,
+    "vllm_tag": null,
+    "vllm_version": "0.31.0",
+    "scanned_at": "2026-12-19T00:15:31Z",
+    "before": {
+      "CRITICAL": 112,
+      "HIGH": 1662,
+      "MEDIUM": 3260,
+      "LOW": 3028,
+      "UNKNOWN": 4,
+      "total": 8066
+    },
+    "after": {
+      "CRITICAL": 50,
+      "HIGH": 682,
+      "MEDIUM": 1452,
+      "LOW": 1227,
+      "UNKNOWN": 4,
+      "total": 3415
+    },
+    "system_upgrade_ok": true,
+    "python_upgrade_ok": true,
+    "patched_image": "ghcr.io/a962702/dynamo-vllm-security/vllm-runtime:1.6.0-20261219",
+    "python_patch": {
+      "upgraded": 6,
+      "failed": 0,
+      "blocked": 1,
+      "pip_removed": true,
+      "skipped": [
+        "setuptools"
+      ]
+    },
+    "status": "ok"
+  },
+  {
+    "version": "1.5.1",
+    "variant": "gpu",
+    "image": "nvcr.io/nvidia/ai-dynamo/vllm-runtime:1.5.1",
+    "kind": "official",
+    "dynamo_commit": null,
+    "vllm_tag": null,
+    "vllm_version": "0.28.0",
+    "scanned_at": "2026-12-19T00:17:55Z",
+    "before": {
+      "CRITICAL": 130,
+      "HIGH": 1869,
+      "MEDIUM": 3749,
+      "LOW": 3166,
+      "UNKNOWN": 4,
+      "total": 8918
+    },
+    "after": {
+      "CRITICAL": 56,
+      "HIGH": 765,
+      "MEDIUM": 1547,
+      "LOW": 1231,
+      "UNKNOWN": 4,
+      "total": 3603
+    },
+    "system_upgrade_ok": true,
+    "python_upgrade_ok": true,
+    "patched_image": "ghcr.io/a962702/dynamo-vllm-security/vllm-runtime:1.5.1-20261219",
+    "python_patch": {
+      "upgraded": 14,
+      "failed": 0,
+      "blocked": 1,
+      "pip_removed": true,
+      "skipped": [
+        "setuptools"
+      ]
+    },
+    "status": "ok"
+  },
+  {
+    "version": "1.5.0",
+    "variant": "gpu",
+    "image": "nvcr.io/nvidia/ai-dynamo/vllm-runtime:1.5.0",
+    "kind": "official",
+    "dynamo_commit": null,
+    "vllm_tag": null,
+    "vllm_version": "0.28.0",
+    "scanned_at": "2026-12-19T00:15:50Z",
+    "before": {
+      "CRITICAL": 130,
+      "HIGH": 1871,
+      "MEDIUM": 3749,
+      "LOW": 3176,
+      "UNKNOWN": 4,
+      "total": 8930
+    },
+    "after": {
+      "CRITICAL": 56,
+      "HIGH": 766,
+      "MEDIUM": 1547,
+      "LOW": 1236,
+      "UNKNOWN": 4,
+      "total": 3609
+    },
+    "system_upgrade_ok": true,
+    "python_upgrade_ok": true,
+    "patched_image": "ghcr.io/a962702/dynamo-vllm-security/vllm-runtime:1.5.0-20261219",
+    "python_patch": {
+      "upgraded": 14,
+      "failed": 0,
+      "blocked": 1,
+      "pip_removed": true,
+      "skipped": [
+        "setuptools"
+      ]
+    },
+    "status": "ok"
+  },
+  {
+    "version": "1.4.2",
+    "variant": "gpu",
+    "image": "nvcr.io/nvidia/ai-dynamo/vllm-runtime:1.4.2",
+    "kind": "official",
+    "dynamo_commit": null,
+    "vllm_tag": null,
+    "vllm_version": "0.26.0",
+    "scanned_at": "2026-12-19T00:18:13Z",
+    "before": {
+      "CRITICAL": 128,
+      "HIGH": 1856,
+      "MEDIUM": 3768,
+      "LOW": 3194,
+      "UNKNOWN": 4,
+      "total": 8950
+    },
+    "after": {
+      "CRITICAL": 55,
+      "HIGH": 755,
+      "MEDIUM": 1539,
+      "LOW": 1239,
+      "UNKNOWN": 4,
+      "total": 3592
+    },
+    "system_upgrade_ok": true,
+    "python_upgrade_ok": true,
+    "patched_image": "ghcr.io/a962702/dynamo-vllm-security/vllm-runtime:1.4.2-20261219",
+    "python_patch": {
+      "upgraded": 14,
+      "failed": 0,
+      "blocked": 1,
+      "pip_removed": true,
+      "skipped": [
+        "setuptools"
+      ]
+    },
+    "status": "ok"
+  },
+  {
+    "version": "1.4.1",
+    "variant": "gpu",
+    "image": "nvcr.io/nvidia/ai-dynamo/vllm-runtime:1.4.1",
+    "kind": "official",
+    "dynamo_commit": null,
+    "vllm_tag": null,
+    "vllm_version": "0.26.0",
+    "scanned_at": "2026-12-19T00:16:01Z",
+    "before": {
+      "CRITICAL": 128,
+      "HIGH": 1856,
+      "MEDIUM": 3772,
+      "LOW": 3200,
+      "UNKNOWN": 4,
+      "total": 8960
+    },
+    "after": {
+      "CRITICAL": 55,
+      "HIGH": 755,
+      "MEDIUM": 1541,
+      "LOW": 1242,
+      "UNKNOWN": 4,
+      "total": 3597
+    },
+    "system_upgrade_ok": true,
+    "python_upgrade_ok": true,
+    "patched_image": "ghcr.io/a962702/dynamo-vllm-security/vllm-runtime:1.4.1-20261219",
+    "python_patch": {
+      "upgraded": 14,
+      "failed": 0,
+      "blocked": 1,
+      "pip_removed": true,
+      "skipped": [
+        "setuptools"
+      ]
+    },
+    "status": "ok"
+  },
+  {
+    "version": "main-vllm-nightly",
+    "variant": "source",
+    "image": "dynamo-vllm-security-build/vllm-runtime-main:main-vllm-nightly",
+    "kind": "source",
+    "dynamo_commit": "dccb646d8c49ce02f25bc80770a92f9cfdbfbfac",
+    "vllm_tag": "nightly-bbeefbde4d0914d96e92674cce4458e0bcce4b22",
+    "vllm_version": null,
+    "scanned_at": "2026-12-19T00:52:37Z",
+    "before": null,
+    "after": null,
+    "system_upgrade_ok": null,
+    "python_upgrade_ok": null,
+    "patched_image": null,
+    "status": "build_failed"
+  }
+]
