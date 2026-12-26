@@ -91,20 +91,20 @@ tags and never publish the dashboard.
 
 <!-- scan-summary:start -->
 
-_Last scanned: 2026-12-25T00:44:17Z_ · [Full dashboard](https://a962702.github.io/dynamo-vllm-security/)
+_Last scanned: 2026-12-26T00:25:15Z_ · [Full dashboard](https://a962702.github.io/dynamo-vllm-security/)
 
 | Dynamo | vLLM | Before (C/H/M/L/U) | After (C/H/M/L/U) | Status | Patched Image |
 |---|---|---|---|---|---|
-| 1.8.0 | 0.35.0 | 46/627/1423/1239/4 | 17/340/819/592/4 | ok | ghcr.io/a962702/dynamo-vllm-security/vllm-runtime:1.8.0-20261225 |
-| 1.7.1 | 0.33.0 | 85/1314/2771/2528/4 | 17/346/876/596/4 | ok | ghcr.io/a962702/dynamo-vllm-security/vllm-runtime:1.7.1-20261225 |
-| 1.7.0 | 0.33.0 | 85/1314/2783/2528/4 | 17/346/882/596/4 | ok | ghcr.io/a962702/dynamo-vllm-security/vllm-runtime:1.7.0-20261225 |
-| 1.6.2 | 0.31.0 | 102/1592/3209/3017/4 | 17/356/966/616/4 | ok | ghcr.io/a962702/dynamo-vllm-security/vllm-runtime:1.6.2-20261225 |
-| 1.6.1 | 0.31.0 | 102/1601/3211/3023/4 | 17/360/966/616/4 | ok | ghcr.io/a962702/dynamo-vllm-security/vllm-runtime:1.6.1-20261225 |
-| 1.6.0 | 0.31.0 | 114/1663/3286/3027/4 | 23/397/1025/622/4 | ok | ghcr.io/a962702/dynamo-vllm-security/vllm-runtime:1.6.0-20261225 |
-| 1.5.1 | 0.28.0 | 132/1870/3775/3165/4 | 29/480/1120/626/4 | ok | ghcr.io/a962702/dynamo-vllm-security/vllm-runtime:1.5.1-20261225 |
-| 1.5.0 | 0.28.0 | 132/1872/3775/3175/4 | 29/481/1120/631/4 | ok | ghcr.io/a962702/dynamo-vllm-security/vllm-runtime:1.5.0-20261225 |
-| 1.4.2 | 0.26.0 | 130/1857/3794/3193/4 | 28/470/1112/634/4 | ok | ghcr.io/a962702/dynamo-vllm-security/vllm-runtime:1.4.2-20261225 |
-| 1.4.1 | 0.26.0 | 130/1857/3798/3199/4 | 28/470/1114/637/4 | ok | ghcr.io/a962702/dynamo-vllm-security/vllm-runtime:1.4.1-20261225 |
+| 1.8.0 | 0.35.0 | 50/667/1672/1353/4 | 21/380/1063/706/4 | ok | ghcr.io/a962702/dynamo-vllm-security/vllm-runtime:1.8.0-20261226 |
+| 1.7.1 | 0.33.0 | 89/1354/3020/2642/4 | 21/386/1120/710/4 | ok | ghcr.io/a962702/dynamo-vllm-security/vllm-runtime:1.7.1-20261226 |
+| 1.7.0 | 0.33.0 | 89/1354/3032/2642/4 | 21/386/1126/710/4 | ok | ghcr.io/a962702/dynamo-vllm-security/vllm-runtime:1.7.0-20261226 |
+| 1.6.2 | 0.31.0 | 106/1632/3458/3131/4 | 21/396/1210/730/4 | ok | ghcr.io/a962702/dynamo-vllm-security/vllm-runtime:1.6.2-20261226 |
+| 1.6.1 | 0.31.0 | 106/1641/3460/3137/4 | 21/400/1210/730/4 | ok | ghcr.io/a962702/dynamo-vllm-security/vllm-runtime:1.6.1-20261226 |
+| 1.6.0 | 0.31.0 | 118/1703/3535/3141/4 | 27/437/1269/736/4 | ok | ghcr.io/a962702/dynamo-vllm-security/vllm-runtime:1.6.0-20261226 |
+| 1.5.1 | 0.28.0 | 136/1910/4024/3279/4 | 33/520/1364/740/4 | ok | ghcr.io/a962702/dynamo-vllm-security/vllm-runtime:1.5.1-20261226 |
+| 1.5.0 | 0.28.0 | 136/1912/4024/3289/4 | 33/521/1364/745/4 | ok | ghcr.io/a962702/dynamo-vllm-security/vllm-runtime:1.5.0-20261226 |
+| 1.4.2 | 0.26.0 | 134/1897/4043/3307/4 | 32/510/1356/748/4 | ok | ghcr.io/a962702/dynamo-vllm-security/vllm-runtime:1.4.2-20261226 |
+| 1.4.1 | 0.26.0 | 134/1897/4047/3313/4 | 32/510/1358/751/4 | ok | ghcr.io/a962702/dynamo-vllm-security/vllm-runtime:1.4.1-20261226 |
 
 ### Source builds (Dynamo main)
 
@@ -112,6 +112,7 @@ _Unofficial combination: import-tested only, not verified on GPU._
 
 | Dynamo commit | vLLM | Before (C/H/M/L/U) | After (C/H/M/L/U) | Status | Patched Image |
 |---|---|---|---|---|---|
-| main@b52b714 | nightly-82b5942db880fba1fd35c972430a595aee493556 | - | - | build_failed | - |
+| main@36ea842 | v0.36.0 | - | - | build_failed | - |
+| main@36ea842 | nightly-22b45754ab824e0c46dd482731087a3fb8adef4f | - | - | build_failed | - |
 
 <!-- scan-summary:end -->
