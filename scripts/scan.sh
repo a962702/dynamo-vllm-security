@@ -92,8 +92,9 @@ EOF
 
 # Every module the original image can import must still import after patching.
 # dynamo._core is the Rust extension; *.main are the worker and frontend entry
-# points. All of them import without a GPU.
-SMOKE_MODULES="vllm dynamo._core dynamo.runtime dynamo.vllm.main dynamo.frontend.main pkg_resources"
+# points. All of them import without a GPU. cv2: opencv-python and
+# opencv-python-headless both install into cv2/, so adding one can break it.
+SMOKE_MODULES="vllm dynamo._core dynamo.runtime dynamo.vllm.main dynamo.frontend.main pkg_resources cv2"
 
 # A source build is never released by upstream, so nothing guarantees Dynamo
 # main and this vLLM fit together: the build itself must import all of these,

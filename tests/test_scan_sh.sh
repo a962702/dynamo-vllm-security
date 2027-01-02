@@ -31,8 +31,8 @@ assert_eq \
 assert_eq "USER dynamo" "$(write_os_dockerfile img dynamo | tail -1)" "OS layer restores the original user"
 assert_eq "USER dynamo" "$(write_python_dockerfile img dynamo | tail -1)" "Python layer restores the original user"
 assert_eq "/usr/share/dynamo-vllm-security/patch-result.json" "${PATCH_RESULT_PATH}" "patch result path"
-assert_eq "vllm dynamo._core dynamo.runtime dynamo.vllm.main dynamo.frontend.main pkg_resources" \
-  "${SMOKE_MODULES}" "smoke modules cover vLLM and the Dynamo worker/frontend"
+assert_eq "vllm dynamo._core dynamo.runtime dynamo.vllm.main dynamo.frontend.main pkg_resources cv2" \
+  "${SMOKE_MODULES}" "smoke modules cover vLLM, the Dynamo worker/frontend and OpenCV"
 
 assert_eq "0.33.0" "$(docker() { echo "0.33.0"; }; vllm_version_of img)" "vllm_version_of prints the installed vLLM"
 assert_eq "" "$(docker() { echo "ModuleNotFoundError" >&2; return 1; }; vllm_version_of img)" \
