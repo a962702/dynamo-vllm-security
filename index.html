@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Dynamo vLLM Runtime, patched daily</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 16 16%27%3E%3Cpath d=%27M0 0h16v10l-6 6H0z%27 fill=%27%2376b900%27/%3E%3C/svg%3E" />
+  <script>
+    // Apply the saved theme before first paint so the page never flashes.
+    try {
+      const theme = localStorage.getItem("theme");
+      if (theme === "light" || theme === "dark") document.documentElement.dataset.theme = theme;
+    } catch {}
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="https://cdn.datatables.net/1.13.11/css/jquery.dataTables.min.css" />
+  <link rel="stylesheet" href="style.css" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jquery@3.7.1/dist/jquery.min.js"></script>
+  <script src="https://cdn.datatables.net/1.13.11/js/jquery.dataTables.min.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="./">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span class="brand-name">Dynamo vLLM Security</span>
+    </a>
+    <nav class="topnav" aria-label="Project links">
+      <a href="https://catalog.ngc.nvidia.com/orgs/nvidia/teams/ai-dynamo/containers/vllm-runtime">Source image on NGC</a>
+      <a id="repo-link" href="https://github.com/">Pipeline on GitHub</a>
+    </nav>
+    <p class="last-run" id="updated-at">Loading results&hellip;</p>
+    <button type="button" class="theme-toggle" id="theme-toggle" aria-live="polite">Theme: system</button>
+  </header>
+
+  <main>
+    <section class="card hero" aria-labelledby="page-title">
+      <p class="kind">Container</p>
+      <div class="hero-row">
+        <div>
+          <h1 id="page-title">Dynamo vLLM Runtime, patched</h1>
+          <p class="hero-lead">
+            The official <code>nvcr.io/nvidia/ai-dynamo/vllm-runtime</code> images for the last ten Dynamo
+            releases, rescanned every day with Trivy. Fixable OS and Python vulnerabilities are patched without
+            moving Dynamo, vLLM or torch, and the result is published to <code id="registry-prefix">ghcr.io</code>.
+            Dynamo main is also built from source for each newer vLLM no release ships yet, including nightly.
+          </p>
+        </div>
+        <button type="button" class="btn btn-outline" id="hero-copy" disabled>Copy pull command</button>
+      </div>
+    </section>
+
+    <div class="version-picker">
+      <label for="version-select">Version</label>
+      <select id="version-select"></select>
+    </div>
+
+    <nav class="tabs" role="tablist" aria-label="Sections">
+      <button type="button" class="tab" role="tab" aria-selected="true" aria-controls="panel-overview" id="tab-overview" data-tab="overview">Overview</button>
+      <button type="button" class="tab" role="tab" aria-selected="false" aria-controls="panel-tags" id="tab-tags" data-tab="tags">All versions</button>
+      <button type="button" class="tab" role="tab" aria-selected="false" aria-controls="panel-trend" id="tab-trend" data-tab="trend">Trend</button>
+      <button type="button" class="tab" role="tab" aria-selected="false" aria-controls="panel-full-report" id="tab-full-report" data-tab="full-report">Full report</button>
+    </nav>
+
+    <section class="card tab-panel overview" id="panel-overview" role="tabpanel" aria-labelledby="tab-overview">
+      <div class="overview-main" id="overview-main"></div>
+      <aside class="overview-side" id="overview-side" aria-label="Image details"></aside>
+    </section>
+
+    <section class="card tab-panel" id="panel-tags" role="tabpanel" aria-labelledby="tab-tags" hidden>
+      <h2>All versions</h2>
+      <p class="section-lead">Counts read original image, then patched image. Select a row to open it in Overview.</p>
+      <div class="table-scroll">
+        <table class="tags-table" id="tags-table"></table>
+      </div>
+      <div id="source-tags" hidden>
+        <h3>Source builds (Dynamo main)</h3>
+        <p class="section-lead">Dynamo main built from source on each vLLM release the newest Dynamo release does not ship yet, plus the vLLM nightly.</p>
+        <p class="notice">Unofficial combination: import-tested only, not verified on GPU.</p>
+        <div class="table-scroll">
+          <table class="tags-table" id="source-tags-table"></table>
+        </div>
+      </div>
+    </section>
+
+    <section class="card tab-panel" id="panel-trend" role="tabpanel" aria-labelledby="tab-trend" hidden>
+      <h2>Findings over time</h2>
+      <div class="controls">
+        <label for="trend-version">Version</label>
+        <select id="trend-version"></select>
+        <label for="trend-type">Image</label>
+        <select id="trend-type">
+          <option value="after">Patched</option>
+          <option value="before">Original</option>
+        </select>
+      </div>
+      <div class="chart-wrap">
+        <canvas id="trend-chart" height="120" aria-label="Findings per severity over time"></canvas>
+      </div>
+    </section>
+
+    <section class="card tab-panel" id="panel-full-report" role="tabpanel" aria-labelledby="tab-full-report" hidden>
+      <h2>Full report</h2>
+      <div class="controls">
+        <label for="report-date">Scan date</label>
+        <select id="report-date"></select>
+        <label for="report-combo">Version</label>
+        <select id="report-combo"></select>
+        <button id="report-view-btn" type="button" class="btn btn-solid">Show findings</button>
+      </div>
+      <p id="report-status" class="status-line" role="status"></p>
+
+      <section id="prompt-block" class="prompt-block" hidden aria-labelledby="prompt-heading">
+        <h3 id="prompt-heading">Draft an assessment deck for your security team</h3>
+        <p>
+          Paste this prompt into an assistant that can create files. It asks for a PowerPoint deck that gives
+          every remaining Critical and High finding of <strong id="prompt-target"></strong> a verdict and a
+          remediation.
+        </p>
+        <div class="controls">
+          <label for="prompt-lang">Deck language</label>
+          <select id="prompt-lang">
+            <option value="Traditional Chinese (zh-TW)">繁體中文</option>
+            <option value="Simplified Chinese (zh-CN)">简体中文</option>
+            <option value="English">English</option>
+            <option value="Japanese">日本語</option>
+          </select>
+          <label for="prompt-org">Organization</label>
+          <input id="prompt-org" type="text" placeholder="Shown on the cover" autocomplete="organization" />
+          <button id="prompt-copy" type="button" class="btn btn-outline">Copy prompt</button>
+          <span id="prompt-size" class="muted"></span>
+        </div>
+        <details class="prompt-preview">
+          <summary>Preview prompt</summary>
+          <textarea id="prompt-text" readonly rows="18" aria-label="Prompt text"></textarea>
+        </details>
+      </section>
+
+      <div id="report-output" hidden>
+        <table id="report-table" class="report-table display" style="width:100%">
+          <thead>
+            <tr>
+              <th>Severity</th><th>CVE</th><th>Package</th>
+              <th>Installed</th><th>Fixed</th><th>Title</th><th>Status</th>
+            </tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footnote">
+    Patched images are best-effort security artifacts, not builds supported by NVIDIA. Functional correctness is not guaranteed.
+  </footer>
+
+  <script src="dashboard.js"></script>
+</body>
+</html>
